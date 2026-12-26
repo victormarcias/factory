@@ -11,7 +11,7 @@ ticket -> PO -> user approves the spec -> worker -> checks -> QA -> PR
 1. The PO reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
 2. The user approves the spec, asks for changes or abandons it.
-3. The worker builds it on a `factory/<ticket>` branch.
+3. The worker builds it on a `feature/<ticket>` branch.
 4. The checks run the commands of the spec and the commit hook. A failure goes
    back to the worker without calling QA.
 5. QA compares the diff with each criterion, and rejects weakened tests.
@@ -63,7 +63,8 @@ uv run factory status DEV-12
 
 - The repo must have no uncommitted changes, and stays on the branch of the
   factory until the run ends. One run works at a time.
-- The branch starts from the remote copy of the checked-out branch.
+- The branch starts from the remote copy of the checked-out branch, which has
+  to be `develop` in a repo that has one. The pull request goes to it.
 - The agents edit only inside the repo and cannot use Git. The commands of the
   spec run the code that the worker wrote, with the permissions of the user.
 

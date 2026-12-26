@@ -5,5 +5,5 @@ a spec, the user approves it, and a worker and a QA agent iterate up to 5
 rounds. It asks the user at the spec and when the rounds run out.
 
 It reads the ticket, comments on it and moves its state through the Linear
-connector. In the repo of the ticket it creates a `factory/*` branch, pushes it
+connector. In the repo of the ticket it creates a `feature/*` branch, pushes it
 and opens the pull request. Instructions: [SKILL.md](SKILL.md).

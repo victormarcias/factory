@@ -8,7 +8,9 @@ from typing import cast
 from factory.errors import FactoryError
 from factory.process import Result, run
 
-BRANCH_PREFIX = "factory/"
+BRANCH_PREFIX = "feature/"
+# Gitflow branches that never are the base of a change
+TEMPORARY_PREFIXES = (BRANCH_PREFIX, "release/", "hotfix/")
 SAFE_ENV_SUFFIXES = (".example", ".sample", ".template")
 
 
@@ -30,7 +32,9 @@ class Repo:
         branch = self.git("branch", "--show-current").output.strip()
         if not branch:
             raise FactoryError(f"{self.path.name} has no branch checked out.")
-        if branch.startswith(BRANCH_PREFIX):
+        if branch != "develop" and self.branch_exists("develop"):
+            raise FactoryError(f"{self.path.name} is on {branch}. Check out develop.")
+        if branch.startswith(TEMPORARY_PREFIXES):
             raise FactoryError(
                 f"{self.path.name} is on {branch}. Check out the base branch first."
             )

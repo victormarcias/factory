@@ -29,12 +29,12 @@ def test_approved_change_becomes_a_pull_request(
     assert result["rounds"] == 1
     assert result["list_price_usd"] == 1.5
     assert git(root / "app", "branch", "--show-current") == "main"
-    assert git(root / "app.git", "show", "factory/dev-1:note.txt") == "ok"
-    assert git(root / "app.git", "log", "-1", "--format=%B", "factory/dev-1") == (
+    assert git(root / "app.git", "show", "feature/dev-1:note.txt") == "ok"
+    assert git(root / "app.git", "log", "-1", "--format=%B", "feature/dev-1") == (
         "Add the note"
     )
     log = (root / "gh.log").read_text()
-    assert "--base=main --head=factory/dev-1 --title=🤖 Add the note" in log
+    assert "--base=main --head=feature/dev-1 --title=🤖 Add the note" in log
 
 
 def test_failed_command_goes_back_to_the_worker_without_qa(
@@ -93,7 +93,7 @@ def test_a_new_spec_keeps_the_branch_and_restarts_the_rounds(
     assert runs.resume("DEV-1", "respec", "Say bad", 1)["waiting_for"] == "spec"
     assert "Say bad" in agent.calls[2][1]
     result = runs.resume("DEV-1", "approve", "", 1)
-    assert result["branch"] == "factory/dev-1"
+    assert result["branch"] == "feature/dev-1"
     assert result["rounds"] == 1
 
 
@@ -115,7 +115,7 @@ def test_a_prototype_goes_to_its_repo(root: Path, make_runs: MakeRuns) -> None:
     runs = make_runs(FakeAgent(specs=[spec]))
     assert start(runs, None)["repo"] == "lab"
     runs.resume("DEV-1", "approve", "", 1)
-    shown = git(root / "lab.git", "show", "factory/dev-1:prototypes/note/note.txt")
+    shown = git(root / "lab.git", "show", "feature/dev-1:prototypes/note/note.txt")
     assert shown == "ok"
 
 
@@ -149,7 +149,7 @@ def test_unpushed_commits_stay_out_of_the_branch(
     runs = make_runs(FakeAgent())
     start(runs)
     runs.resume("DEV-1", "approve", "", 1)
-    files = git(root / "app.git", "ls-tree", "--name-only", "factory/dev-1")
+    files = git(root / "app.git", "ls-tree", "--name-only", "feature/dev-1")
     assert files.split() == ["README.md", "note.txt"]
 
 
@@ -203,3 +203,24 @@ def test_wrong_answers_are_refused(
     with pytest.raises(FactoryError, match=message):
         runs.resume("DEV-1", action, note, 1)
     assert runs.report("DEV-1")["waiting_for"] == "spec"
+
+
+def test_a_repo_with_develop_only_starts_from_it(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    git(root / "app", "push", "-q", "origin", "main:develop")
+    runs = make_runs(FakeAgent())
+    with pytest.raises(FactoryError, match="Check out develop"):
+        start(runs)
+    git(root / "app", "switch", "-q", "develop")
+    start(runs)
+    runs.resume("DEV-1", "approve", "", 1)
+    assert "--base=develop" in (root / "gh.log").read_text()
+
+
+def test_an_existing_feature_is_never_reused(root: Path, make_runs: MakeRuns) -> None:
+    git(root / "app", "branch", "feature/dev-1")
+    runs = make_runs(FakeAgent())
+    start(runs)
+    result = runs.resume("DEV-1", "approve", "", 1)
+    assert result["branch"] == "feature/dev-1-2"

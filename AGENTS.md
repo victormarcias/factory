@@ -9,8 +9,8 @@ flow is a LangGraph graph in `src/factory/graph.py`.
   the only one that calls Git and GitHub.
 - The agents never get Git, network tools or commands outside the spec. A
   change to their permissions needs the user's approval.
-- The factory pushes only `factory/*` branches. It never merges, forces,
-  deletes a branch or skips a hook.
+- The factory pushes only the `feature/*` branch that the run created. It never
+  merges, forces, deletes a branch or skips a hook.
 - The run state holds plain values, saved in `data/runs.sqlite`.
 - `./run-tests.sh` runs the linter, the type checker and the tests. The tests
   use real Git repos in a temporary folder, a fake agent and a fake `gh`.
