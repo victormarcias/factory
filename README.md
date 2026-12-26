@@ -2,11 +2,7 @@
 
 Turns a ticket into a pull request with three agents.
 
-```text
-ticket -> PO -> user approves the spec -> worker -> checks -> QA -> PR
-                                            ^         |       |
-                                            +-rejected+-------+
-```
+![Flow from the ticket to the pull request](docs/flow.svg)
 
 1. The PO reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.

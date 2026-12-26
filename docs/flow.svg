@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420"
+    viewBox="0 0 1200 420" role="img"
+    aria-label="Flow from the ticket to the pull request">
+  <style>
+    svg {
+      --bg: #f6f7f9; --fg: #1c2230; --muted: #5d6677; --line: #8a93a5;
+      --in: #0f7c86; --in-bg: #e0f3f4;
+      --client: #3f7d1c; --client-bg: #e8f4dd;
+      --logic: #4f46c8; --logic-bg: #ebeafd;
+      --out: #b0306a; --out-bg: #fbe6ef;
+      font-family: system-ui, Helvetica, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --bg: #12151b; --fg: #e6e9ef; --muted: #9aa3b4; --line: #6d7688;
+        --in: #5fd0d9; --in-bg: #12292c;
+        --client: #9fd66f; --client-bg: #1c2b12;
+        --logic: #a5a0ff; --logic-bg: #1f1d3a;
+        --out: #ff8fc0; --out-bg: #33182a;
+      }
+    }
+    .bg { fill: var(--bg); }
+    .in { fill: var(--in-bg); stroke: var(--in); }
+    .client { fill: var(--client-bg); stroke: var(--client); }
+    .logic { fill: var(--logic-bg); stroke: var(--logic); }
+    .out { fill: var(--out-bg); stroke: var(--out); }
+    .box { stroke-width: 1.5; }
+    .t { font-size: 17px; font-weight: 600; fill: var(--fg); }
+    .s { font-size: 14px; fill: var(--muted); }
+    .a { fill: none; stroke: var(--line); stroke-width: 1.8; }
+    .head { fill: var(--line); }
+    .mid { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5"
+        markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="1200" height="420" rx="12"/>
+
+  <!-- Spec -->
+  <rect class="box in" x="30" y="70" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="100">Ticket</text>
+  <text class="s" x="46" y="123">starts the run</text>
+  <rect class="box logic" x="330" y="70" width="240" height="70" rx="10"/>
+  <text class="t" x="346" y="100">PO</text>
+  <text class="s" x="346" y="123">writes the spec</text>
+  <rect class="box client" x="630" y="70" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="100">User</text>
+  <text class="s" x="646" y="123">reviews the spec</text>
+
+  <!-- Build -->
+  <rect class="box logic" x="30" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="260">Worker</text>
+  <text class="s" x="46" y="283">builds the change</text>
+  <rect class="box logic" x="330" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="346" y="260">Checks</text>
+  <text class="s" x="346" y="283">run the spec's commands</text>
+  <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="260">QA</text>
+  <text class="s" x="646" y="283">compares diff and criteria</text>
+  <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="260">Pull request</text>
+  <text class="s" x="946" y="283">holds the approved change</text>
+
+  <!-- Main path -->
+  <path class="a" d="M270 105H330" marker-end="url(#ar)"/>
+  <path class="a" d="M570 105H630" marker-end="url(#ar)"/>
+  <path class="a" d="M750 140V190H150V230" marker-end="url(#ar)"/>
+  <text class="s mid" x="450" y="181">approved</text>
+  <path class="a" d="M270 265H330" marker-end="url(#ar)"/>
+  <path class="a" d="M570 265H630" marker-end="url(#ar)"/>
+  <path class="a" d="M870 265H930" marker-end="url(#ar)"/>
+
+  <!-- Loops back -->
+  <path class="a" d="M750 70V40H450V70" marker-end="url(#ar)"/>
+  <text class="s mid" x="600" y="31">asks for changes</text>
+  <path class="a" d="M750 300V345H150V300" marker-end="url(#ar)"/>
+  <path class="a" d="M450 300V345"/>
+  <text class="s mid" x="300" y="336">rejected</text>
+
+  <!-- Legend -->
+  <rect class="in" x="850" y="383" width="12" height="12" rx="3"/>
+  <text class="s" x="869" y="394">Input</text>
+  <rect class="client" x="930" y="383" width="12" height="12" rx="3"/>
+  <text class="s" x="949" y="394">Person</text>
+  <rect class="logic" x="1018" y="383" width="12" height="12" rx="3"/>
+  <text class="s" x="1037" y="394">Logic</text>
+  <rect class="out" x="1096" y="383" width="12" height="12" rx="3"/>
+  <text class="s" x="1115" y="394">Output</text>
+</svg>
