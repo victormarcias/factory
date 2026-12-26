@@ -1,0 +1,49 @@
+"""Local settings: the projects root and the gitignored config.toml."""
+
+import os
+import tomllib
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from factory.errors import FactoryError
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Models(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    po: str
+    worker: str
+    qa: str
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prototypes_repo: str
+    prototypes_dir: str
+    rules_file: str | None = None
+    max_rounds: int = Field(default=5, ge=1)
+    agent_timeout_minutes: int = Field(default=30, ge=1)
+    command_timeout_minutes: int = Field(default=15, ge=1)
+    models: Models
+
+
+def projects_root() -> Path:
+    value = os.environ.get("PROJECTS_ROOT")
+    if not value:
+        raise FactoryError("Set PROJECTS_ROOT to the folder that holds the repos.")
+    return Path(value).resolve()
+
+
+def load_settings(path: Path = ROOT / "config.toml") -> Settings:
+    if not path.is_file():
+        raise FactoryError(
+            f"Missing {path}. Copy config.example.toml there and fill it in."
+        )
+    try:
+        return Settings.model_validate(tomllib.loads(path.read_text()))
+    except (tomllib.TOMLDecodeError, ValidationError) as error:
+        raise FactoryError(f"Invalid {path}: {error}") from error

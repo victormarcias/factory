@@ -1,0 +1,20 @@
+# factory
+
+Turns a ticket into a pull request with three agents: PO, worker and QA. The
+flow is a LangGraph graph in `src/factory/graph.py`.
+
+- `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
+  `cli.py` prints the result as one JSON object.
+- `agent.py` is the only file that calls the coding agent CLI, and `git.py`
+  the only one that calls Git and GitHub.
+- The agents never get Git, network tools or commands outside the spec. A
+  change to their permissions needs the user's approval.
+- The factory pushes only `factory/*` branches. It never merges, forces,
+  deletes a branch or skips a hook.
+- The run state holds plain values, saved in `data/runs.sqlite`.
+- `./run-tests.sh` runs the linter, the type checker and the tests. The tests
+  use real Git repos in a temporary folder, a fake agent and a fake `gh`.
+- `typings/` declares the types that LangGraph leaves incomplete. A new use of
+  its graph API is declared there.
+- `/factory` is in `.claude/skills/factory/`. It reads and updates the
+  ticket; the Python code knows nothing about the tracker.

@@ -1,0 +1,205 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from conftest import FakeAgent, git, make_review, make_spec
+
+from factory.errors import FactoryError
+from factory.models import Review
+from factory.runs import Runs
+
+type MakeRuns = Callable[..., Runs]
+
+
+def start(runs: Runs, repo: str | None = "app") -> dict[str, object]:
+    return runs.start("dev-1", "Add a note", repo)
+
+
+def test_approved_change_becomes_a_pull_request(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    runs = make_runs(FakeAgent())
+    assert start(runs)["waiting_for"] == "spec"
+    assert git(root / "app", "branch", "--show-current") == "main"
+
+    result = runs.resume("DEV-1", "approve", "", 1)
+
+    assert result["status"] == "delivered"
+    assert result["pr_url"] == "https://example.com/pr/1"
+    assert result["rounds"] == 1
+    assert result["list_price_usd"] == 1.5
+    assert git(root / "app", "branch", "--show-current") == "main"
+    assert git(root / "app.git", "show", "factory/dev-1:note.txt") == "ok"
+    assert git(root / "app.git", "log", "-1", "--format=%B", "factory/dev-1") == (
+        "Add the note"
+    )
+    log = (root / "gh.log").read_text()
+    assert "--base=main --head=factory/dev-1 --title=🤖 Add the note" in log
+
+
+def test_failed_command_goes_back_to_the_worker_without_qa(
+    make_runs: MakeRuns,
+) -> None:
+    agent = FakeAgent(texts=["bad", "ok"])
+    runs = make_runs(agent)
+    start(runs)
+    result = runs.resume("DEV-1", "approve", "", 1)
+    assert result["rounds"] == 2
+    assert agent.count("qa") == 1
+    assert "`grep -q ok note.txt` failed" in agent.calls[2][1]
+
+
+@pytest.mark.parametrize(
+    ("review", "reason"),
+    [
+        (make_review(met=False), "Not met: note.txt says ok"),
+        (make_review(weakened=True), "Tests were weakened"),
+    ],
+)
+def test_rejected_review_goes_back_to_the_worker(
+    make_runs: MakeRuns, review: Review, reason: str
+) -> None:
+    agent = FakeAgent(texts=["ok 1", "ok 2"], reviews=[review, make_review()])
+    runs = make_runs(agent)
+    start(runs)
+    assert runs.resume("DEV-1", "approve", "", 1)["rounds"] == 2
+    assert reason in agent.calls[3][1]
+
+
+def test_the_limit_asks_and_more_rounds_continue(make_runs: MakeRuns) -> None:
+    agent = FakeAgent(texts=["bad"] * 5 + ["ok"])
+    runs = make_runs(agent)
+    start(runs)
+    stopped = runs.resume("DEV-1", "approve", "", 1)
+    assert stopped["waiting_for"] == "limit"
+    assert stopped["rounds"] == 5
+    assert agent.count("worker") == 5
+
+    result = runs.resume("DEV-1", "more", "", 1)
+    assert result["status"] == "delivered"
+    assert result["rounds"] == 6
+
+
+def test_a_new_spec_keeps_the_branch_and_restarts_the_rounds(
+    make_runs: MakeRuns,
+) -> None:
+    agent = FakeAgent(
+        specs=[make_spec(), make_spec(commands=["grep -q bad note.txt"])],
+        texts=["bad", "bad"],
+    )
+    runs = make_runs(agent, max_rounds=1)
+    start(runs)
+    runs.resume("DEV-1", "approve", "", 1)
+    assert runs.resume("DEV-1", "respec", "Say bad", 1)["waiting_for"] == "spec"
+    assert "Say bad" in agent.calls[2][1]
+    result = runs.resume("DEV-1", "approve", "", 1)
+    assert result["branch"] == "factory/dev-1"
+    assert result["rounds"] == 1
+
+
+def test_abandoning_stashes_the_work_and_returns_to_the_base(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    runs = make_runs(FakeAgent(texts=["bad"]), max_rounds=1)
+    start(runs)
+    runs.resume("DEV-1", "approve", "", 1)
+    assert runs.resume("DEV-1", "abandon", "", 1)["status"] == "abandoned"
+    assert git(root / "app", "branch", "--show-current") == "main"
+    assert git(root / "app", "status", "--porcelain") == ""
+    assert "factory DEV-1" in git(root / "app", "stash", "list")
+    assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
+
+
+def test_a_prototype_goes_to_its_repo(root: Path, make_runs: MakeRuns) -> None:
+    spec = make_spec(mode="prototype", path="prototypes/note")
+    runs = make_runs(FakeAgent(specs=[spec]))
+    assert start(runs, None)["repo"] == "lab"
+    runs.resume("DEV-1", "approve", "", 1)
+    shown = git(root / "lab.git", "show", "factory/dev-1:prototypes/note/note.txt")
+    assert shown == "ok"
+
+
+def test_invalid_spec_is_rewritten_once(make_runs: MakeRuns) -> None:
+    bad = make_spec(commands=["pytest && rm x"])
+    agent = FakeAgent(specs=[bad, make_spec()])
+    start(make_runs(agent))
+    assert "uses shell characters" in agent.calls[1][1]
+
+    with pytest.raises(FactoryError, match="invalid spec"):
+        start(make_runs(FakeAgent(specs=[bad, bad])))
+
+
+def test_uncommitted_changes_stop_the_run_before_any_agent(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    (root / "app" / "draft.txt").write_text("mine")
+    agent = FakeAgent()
+    with pytest.raises(FactoryError, match="uncommitted changes"):
+        start(make_runs(agent))
+    assert agent.calls == []
+    assert (root / "app" / "draft.txt").read_text() == "mine"
+
+
+def test_unpushed_commits_stay_out_of_the_branch(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    (root / "app" / "local.txt").write_text("mine")
+    git(root / "app", "add", "-A")
+    git(root / "app", "commit", "-qm", "Local")
+    runs = make_runs(FakeAgent())
+    start(runs)
+    runs.resume("DEV-1", "approve", "", 1)
+    files = git(root / "app.git", "ls-tree", "--name-only", "factory/dev-1")
+    assert files.split() == ["README.md", "note.txt"]
+
+
+def test_the_commit_hook_is_a_check(root: Path, make_runs: MakeRuns) -> None:
+    hook = root / "app" / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\ngrep -q clean note.txt || { echo lint; exit 1; }\n")
+    hook.chmod(0o755)
+    agent = FakeAgent(texts=["ok", "ok clean"])
+    runs = make_runs(agent)
+    start(runs)
+    assert runs.resume("DEV-1", "approve", "", 1)["rounds"] == 2
+    assert "The commit hook failed:\nlint" in agent.calls[2][1]
+
+
+def test_a_failed_delivery_can_be_retried_or_abandoned(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    hook = root / "app" / ".git" / "hooks" / "pre-push"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    agent = FakeAgent()
+    runs = make_runs(agent)
+    start(runs)
+    with pytest.raises(FactoryError, match="git push failed"):
+        runs.resume("DEV-1", "approve", "", 1)
+    assert runs.report("DEV-1")["step"] == "deliver"
+
+    hook.unlink()
+    assert runs.retry("DEV-1")["status"] == "delivered"
+    assert agent.count("worker") == 1
+
+
+def test_a_stopped_run_can_be_abandoned(root: Path, make_runs: MakeRuns) -> None:
+    runs = make_runs(FakeAgent(texts=[]))
+    start(runs)
+    with pytest.raises(IndexError):
+        runs.resume("DEV-1", "approve", "", 1)
+    assert runs.resume("DEV-1", "abandon", "", 1)["status"] == "abandoned"
+    assert git(root / "app", "branch", "--show-current") == "main"
+
+
+@pytest.mark.parametrize(
+    ("action", "note", "message"),
+    [("more", "", "not valid now"), ("revise", " ", "needs a note")],
+)
+def test_wrong_answers_are_refused(
+    make_runs: MakeRuns, action: str, note: str, message: str
+) -> None:
+    runs = make_runs(FakeAgent())
+    start(runs)
+    with pytest.raises(FactoryError, match=message):
+        runs.resume("DEV-1", action, note, 1)
+    assert runs.report("DEV-1")["waiting_for"] == "spec"
