@@ -19,6 +19,8 @@ from factory.models import State
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
 RECURSION_LIMIT = 1000
+# Nodes before the spec is approved
+SPEC_NODES = ("po", "approve_spec")
 # An answer already checked against the run: it only has to be carried out
 type Work = Callable[[], None]
 
@@ -91,7 +93,7 @@ class Runs:
             request=request,
             requested_repo=repo,
         )
-        # The page needs the id of the run before its first step
+        # A new run has an empty history and its own id
         self.journal.begin(first.ticket)
 
         def work() -> None:
@@ -99,6 +101,11 @@ class Runs:
             self.advance(ticket, first)
 
         return work
+
+    def needs_page(self, ticket: str, action: str) -> bool:
+        """Whether the answer takes the run past its spec."""
+        pending = self.snapshot(ticket).next
+        return action == "approve" or bool(pending) and pending[0] not in SPEC_NODES
 
     def answer(
         self,

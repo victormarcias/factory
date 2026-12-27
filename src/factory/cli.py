@@ -67,6 +67,18 @@ def single_run(folder: Path) -> Generator[TextIO]:
             file.truncate(0)
 
 
+def run_alone(runs: Runs, ticket: str, work: Work) -> dict[str, object]:
+    """Carries out an answer that leaves the run at its spec, with no page."""
+    try:
+        work()
+    except Exception as failure:
+        if not runs.snapshot(ticket).next:
+            raise
+        reason = str(failure) or type(failure).__name__
+        return {**runs.report(ticket), "reason": reason}
+    return runs.report(ticket)
+
+
 def execute(
     options: argparse.Namespace, data: Path = ROOT / "data", port: int = PORT
 ) -> dict[str, object]:
@@ -103,6 +115,11 @@ def execute(
                 lock.flush()
                 log(f"Dashboard: {url}")
 
+            action = "retry" if options.command == "retry" else None
+            if options.command == "resume":
+                action = options.action
+            if not (action and runs.needs_page(options.ticket, action)):
+                return run_alone(runs, options.ticket, prepare())
             return serve_run(runs, options.ticket, prepare, announce, port)
 
 

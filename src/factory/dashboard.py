@@ -15,9 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from factory.errors import FactoryError
-from factory.graph import spec_sections
-from factory.journal import Section
-from factory.models import Finding, Question, Spec
+from factory.models import Finding, Spec
 from factory.runs import Runs, Work
 
 HOST = "127.0.0.1"
@@ -52,8 +50,6 @@ class Pause(TypedDict):
     happened: str
     changes: str
     actions: list[Choice]
-    sections: list[Section]
-    questions: list[dict[str, object]]
     findings: list[FindingChoice]
 
 
@@ -64,9 +60,6 @@ class Reply(BaseModel):
 
     pause: int
     action: str
-    note: str = ""
-    # The option chosen for each question, both by position
-    answers: dict[int, int] = Field(default_factory=dict[int, int])
     accept: list[int] = Field(default_factory=list[int])
     reject: list[int] = Field(default_factory=list[int])
 
@@ -130,34 +123,9 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
                 "pull request stays open.",
             ),
         ],
-        "sections": [],
-        "questions": [],
         "findings": [],
     }
     if waiting is None:
-        return pause
-    state = runs.state(ticket)
-    if waiting["waiting_for"] == "spec" and state.spec:
-        questions: list[Question] = state.spec.questions
-        pause.update(
-            kind="spec",
-            happened="The PO wrote the spec.",
-            changes="Nothing in the repo changes until the spec is approved.",
-            actions=[
-                choice(
-                    "approve", "Approve", "Creates the branch and starts the worker."
-                ),
-                choice(
-                    "revise",
-                    "Revise",
-                    "Sends the chosen options and the note to the PO, which "
-                    "writes the spec again.",
-                ),
-                choice("abandon", "Abandon", "Ends the run. The repo stays as it is."),
-            ],
-            sections=spec_sections(state.spec, state.repo),
-            questions=[q.model_dump() for q in questions],
-        )
         return pause
     findings = cast(list[dict[str, object]], waiting["findings"])
     pause.update(
@@ -172,20 +140,6 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
         findings=[finding_choice(f) for f in findings],
     )
     return pause
-
-
-def revision_note(pause: Pause, reply: Reply) -> str:
-    """The chosen options and the free text, as one note for the PO."""
-    lines: list[str] = []
-    for number, option in sorted(reply.answers.items()):
-        try:
-            if number < 0 or option < 0:
-                raise IndexError
-            question = Question.model_validate(pause["questions"][number])
-            lines.append(f"{question.question}\n{question.options[option].answer}")
-        except IndexError as error:
-            raise Refused(HTTPStatus.BAD_REQUEST, "Unknown option.") from error
-    return "\n\n".join([*lines, *([reply.note.strip()] if reply.note.strip() else [])])
 
 
 class Board:
@@ -218,11 +172,12 @@ class Board:
             pause = self.pause
             if pause is None or reply.pause != pause["id"]:
                 raise Refused(HTTPStatus.CONFLICT, "That question is not open.")
-            revise = reply.action == "revise"
-            note = revision_note(pause, reply) if revise else reply.note
             try:
                 work = self.runs.answer(
-                    self.ticket, reply.action, note, reply.accept, reply.reject
+                    self.ticket,
+                    reply.action,
+                    accept=reply.accept,
+                    reject=reply.reject,
                 )
             except FactoryError as error:
                 raise Refused(HTTPStatus.BAD_REQUEST, str(error)) from error

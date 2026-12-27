@@ -226,11 +226,6 @@
         opacity: 0.4;
         cursor: default;
       }
-      textarea {
-        width: 100%;
-        box-sizing: border-box;
-        font: inherit;
-      }
       .confetti {
         position: fixed;
         top: -12px;
@@ -402,25 +397,17 @@
         const reply = {
           pause: pause.id,
           action: "",
-          note: "",
-          answers: {},
           accept: [],
           reject: [],
         };
         const message = element("div", "", "muted");
         const actions = element("div", "", "choices");
         let main = null;
-        const note = element("textarea");
 
         function refresh() {
           if (!main) return;
-          if (pause.kind === "spec") {
-            main.disabled =
-              !Object.keys(reply.answers).length && !note.value.trim();
-          } else {
-            const chosen = reply.accept.length + reply.reject.length;
-            main.disabled = chosen !== pause.findings.length;
-          }
+          const chosen = reply.accept.length + reply.reject.length;
+          main.disabled = chosen !== pause.findings.length;
         }
 
         panel.append(
@@ -428,30 +415,7 @@
           element("div", pause.happened),
           element("h3", "What changes"),
           element("div", pause.changes),
-          ...sections(pause.sections),
         );
-
-        pause.questions.forEach((question, number) => {
-          const row = element("div", "", "choices");
-          question.options.forEach((option, index) => {
-            const box = button(option.answer, option.effect, (event) => {
-              if (reply.answers[number] === index) {
-                delete reply.answers[number];
-                select(row, null);
-              } else {
-                reply.answers[number] = index;
-                select(row, event.target);
-              }
-              refresh();
-            });
-            row.append(box);
-          });
-          panel.append(
-            element("h3", question.question),
-            element("div", question.context),
-            row,
-          );
-        });
 
         pause.findings.forEach((finding) => {
           const row = element("div", "", "choices");
@@ -473,19 +437,12 @@
           );
         });
 
-        if (pause.kind === "spec") {
-          note.placeholder = "Other changes (optional)";
-          note.oninput = refresh;
-          panel.append(element("h3", "Other changes"), note);
-        }
-
         pause.actions.forEach((action) => {
           const box = button(action.label, action.effect, () => {
             reply.action = action.action;
-            reply.note = note.value;
             send(reply, message);
           });
-          if (["revise", "decide"].includes(action.action)) {
+          if (action.action === "decide") {
             main = box.querySelector("button");
           }
           actions.append(box);
