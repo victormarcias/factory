@@ -136,10 +136,10 @@ def test_high_scores_are_fixed_and_pushed_to_the_same_pull_request(
     assert "Rename" not in worker
     assert "🤖 Review finding not fixed (score 4/10)" in gh_log(root)
     assert "**Suggestion:** Rename" in gh_log(root)
-    # QA sees the whole change of the pull request
-    qa = prompts_of(agent, "qa")[1]
-    assert "new file mode" in qa
-    assert "+ok 2" in qa
+    # The tester sees the whole change of the pull request
+    tester = prompts_of(agent, "tester")[1]
+    assert "new file mode" in tester
+    assert "+ok 2" in tester
 
 
 def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
@@ -150,6 +150,24 @@ def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
     assert result["rounds"] == 1
     assert agent.count("worker") == 1
     assert "not fixed (score 1/10)" in gh_log(root)
+
+
+def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(scores=[make_scores(1)])
+    deliver(make_runs(agent))
+
+    assert agent.permissions == [
+        ("Spec", None),
+        ("WorkerReport", ["grep -q ok note.txt"]),
+        ("Review", None),
+        ("Scores", None),
+    ]
+    roles = ["analyst", "worker", "tester", "analyst"]
+    assert [model for model, _ in agent.calls] == roles
+    openings = ["analyst", "developer", "tester", "analyst"]
+    for (_, prompt), opening in zip(agent.calls, openings, strict=True):
+        assert prompt.startswith(f"You are the {opening}.")
 
 
 def test_the_review_of_an_older_commit_does_not_count(
@@ -279,8 +297,8 @@ def test_an_accepted_spec_change_becomes_a_criterion(
     assert result["status"] == "delivered"
     for _, prompt in agent.calls[-2:]:
         assert "The review finding is resolved:" in prompt
-    # The PO wrote the spec once, and only scored afterwards
-    assert agent.count("po") == 2
+    # The analyst wrote the spec once, and only scored afterwards
+    assert agent.count("analyst") == 2
 
 
 @pytest.mark.parametrize(
@@ -338,7 +356,7 @@ def test_the_third_review_is_only_noted(root: Path, make_runs: MakeRuns) -> None
     result = deliver(make_runs(agent))
     assert result["status"] == "delivered"
     assert agent.count("worker") == 3
-    assert agent.count("po") == 3
+    assert agent.count("analyst") == 3
     assert remote_note(root) == "ok 3"
     assert "🤖 Review finding left pending:" in gh_log(root)
     assert "About Last" in gh_log(root)

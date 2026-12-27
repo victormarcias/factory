@@ -12,15 +12,16 @@ from langgraph.types import Command, StateSnapshot
 
 from factory.errors import FactoryError
 from factory.git import Repo
-from factory.graph import Factory, Graph, find_repo, spec_sections
+from factory.graph import Factory, Graph, spec_sections
 from factory.journal import Journal, sections, stage_of
 from factory.models import State
+from factory.settings import find_repo
 
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
 RECURSION_LIMIT = 1000
 # Nodes before the spec is approved
-SPEC_NODES = ("po", "approve_spec")
+SPEC_NODES = ("analyst", "approve_spec")
 # An answer already checked against the run: it only has to be carried out
 type Work = Callable[[], None]
 

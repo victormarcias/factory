@@ -2,9 +2,12 @@
 
 import operator
 import re
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from factory.errors import FactoryError
 
 
 class Strict(BaseModel):
@@ -92,7 +95,7 @@ class Finding(Strict):
 
     id: int
     text: str
-    # Empty until the PO scores it
+    # Empty until the analyst scores it
     score: int | None = None
     changes_spec: bool = False
     # Whether the worker fixes it. Empty until that is decided.
@@ -131,3 +134,18 @@ class State(Strict):
     findings: list[Finding] = Field(default_factory=list[Finding])
     # API list price of every agent call, added up
     cost_usd: Annotated[float, operator.add] = 0.0
+
+    @property
+    def current_spec(self) -> Spec:
+        if self.spec is None:
+            raise FactoryError("The run has no spec yet.")
+        return self.spec
+
+    @property
+    def folder(self) -> Path:
+        """Where the commands of the spec run."""
+        return (Path(self.repo) / self.current_spec.path).resolve()
+
+    @property
+    def accepted_findings(self) -> list[str]:
+        return [f.text for f in self.findings if f.accepted]

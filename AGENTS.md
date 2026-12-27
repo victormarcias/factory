@@ -1,11 +1,13 @@
 # factory
 
-Turns a ticket into a pull request with three agents: PO, worker and QA. The
-flow is a LangGraph graph in `src/factory/graph.py`.
+Turns a ticket into a pull request with three agents: analyst, worker and
+tester. The flow is a LangGraph graph in `src/factory/graph.py`.
 
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
   `cli.py` prints the result as the last JSON line. `review.py` reads the PR
   Agent review.
+- `roles.py` has one operation for each agent call, with its prompt, rules,
+  schema, model, folder, repo and commands. `prompts.py` has the texts.
 - `dashboard.py` serves `page.html` on the loopback interface from the approval
   of the spec on, and takes the answers of the later pauses. The spec pause is
   answered with `resume`. `journal.py` keeps the steps of each run and prints

@@ -153,7 +153,7 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
         "Spec",
         "Worker",
         "Checks",
-        "QA",
+        "Tester",
         "PR",
     }
     assert all(step["time"] > 0 for step in last["steps"])
@@ -336,7 +336,7 @@ def test_a_failed_spec_is_retried_without_a_page(
     run = command_line(root, make_runs(agent), agent, monkeypatch)
 
     failed = run("start", "dev-1")
-    assert (failed["status"], failed["step"]) == ("stopped", "po")
+    assert (failed["status"], failed["step"]) == ("stopped", "analyst")
     assert failed["reason"]
     agent.specs.append(make_spec())
     assert run("retry", "dev-1")["waiting_for"] == "spec"
@@ -451,6 +451,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         # Stages, colors and themes
         '["Spec", "in"]',
         '["Checks", "data"]',
+        '["Tester", "client"]',
         '["PR", "out"]',
         "prefers-color-scheme: dark",
         # Only the steps of the chosen stage

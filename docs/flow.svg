@@ -44,7 +44,7 @@
   <text class="t" x="46" y="100">Ticket</text>
   <text class="s" x="46" y="123">starts the run</text>
   <rect class="box logic" x="330" y="70" width="240" height="70" rx="10"/>
-  <text class="t" x="346" y="100">PO</text>
+  <text class="t" x="346" y="100">Analyst</text>
   <text class="s" x="346" y="123">writes the spec</text>
   <rect class="box client" x="630" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="100">User</text>
@@ -63,7 +63,7 @@
   <text class="t" x="346" y="260">Checks</text>
   <text class="s" x="346" y="283">run the spec's commands</text>
   <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="260">QA</text>
+  <text class="t" x="646" y="260">Tester</text>
   <text class="s" x="646" y="283">compares diff and criteria</text>
   <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="260">Pull request</text>
@@ -90,7 +90,7 @@
   <text class="t" x="946" y="460">PR Agent</text>
   <text class="s" x="946" y="483">each push, 10 min wait</text>
   <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="460">PO</text>
+  <text class="t" x="646" y="460">Analyst</text>
   <text class="s" x="646" y="483">scores each finding</text>
   <rect class="box client" x="330" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="460">User</text>

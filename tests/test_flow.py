@@ -37,7 +37,7 @@ def test_approved_change_becomes_a_pull_request(
     assert "--base=main --head=feature/dev-1 --title=🤖 Add the note" in log
 
 
-def test_failed_command_goes_back_to_the_worker_without_qa(
+def test_failed_command_goes_back_to_the_worker_without_the_tester(
     make_runs: MakeRuns,
 ) -> None:
     agent = FakeAgent(texts=["bad", "ok"])
@@ -45,7 +45,7 @@ def test_failed_command_goes_back_to_the_worker_without_qa(
     start(runs)
     result = runs.resume("DEV-1", "approve")
     assert result["rounds"] == 2
-    assert agent.count("qa") == 1
+    assert agent.count("tester") == 1
     assert "`grep -q ok note.txt` failed" in agent.calls[2][1]
 
 
@@ -149,6 +149,8 @@ def test_invalid_spec_is_rewritten_once(make_runs: MakeRuns) -> None:
     agent = FakeAgent(specs=[bad, make_spec()])
     start(make_runs(agent))
     assert "uses shell characters" in agent.calls[1][1]
+    assert "<previous_spec>" in agent.calls[1][1]
+    assert "pytest && rm x" in agent.calls[1][1]
 
     with pytest.raises(FactoryError, match="invalid spec"):
         start(make_runs(FakeAgent(specs=[bad, bad])))
