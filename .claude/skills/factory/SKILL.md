@@ -44,7 +44,8 @@ are asked first, and their answers go in the note of `revise`.
 - Abandon: `resume <ticket> abandon`.
 
 `waiting`, `waiting_for: review`: the pull request is open. Show each
-finding with its score and whether its fix changes the spec, in short lines.
+finding with its score and whether it is about security or its fix changes the
+spec, in short lines.
 Ask which ones to fix with a multiple-choice question.
 
 - Decide: `resume <ticket> decide --accept <ids> --reject <ids>`. Every

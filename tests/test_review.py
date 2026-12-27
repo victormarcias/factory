@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from factory.errors import FactoryError
 from factory.git import Comment
-from factory.models import Review, Score
+from factory.models import Finding, Review, Score
 from factory.review import (
     guide_findings,
     pr_agent_workflows,
@@ -210,6 +210,31 @@ def test_the_user_decides(
     assert finding["changes_spec"] is changes
     assert "About Bug" in str(finding["text"])
     assert current_branch(root) == "feature/dev-1"
+
+
+@pytest.mark.parametrize("value", [1, 9])
+def test_a_security_finding_is_decided_by_the_user(
+    root: Path, make_runs: MakeRuns, value: int
+) -> None:
+    set_reviews(root, {"guide": guide(security="Token in the log")})
+    agent = FakeAgent(scores=[make_scores(value)])
+    result = deliver(make_runs(agent))
+    assert result["waiting_for"] == "review"
+    [finding] = cast(list[dict[str, object]], result["findings"])
+    assert "Token in the log" in str(finding["text"])
+
+
+@pytest.mark.parametrize(
+    ("text", "security"),
+    [
+        ("Security concerns:\nToken in the log", True),
+        ("a.py:3\n**Suggestion:** Escape it [security, importance: 8]", True),
+        ("a.py:3\n**Possible Security Issue**\n\nThe token leaks.", True),
+        ("a.py:3\n**Possible Issue**\n\nThe security test fails.", False),
+    ],
+)
+def test_security_findings_are_told_apart(text: str, security: bool) -> None:
+    assert Finding(id=1, text=text).about_security is security
 
 
 def test_each_finding_is_accepted_or_rejected(root: Path, make_runs: MakeRuns) -> None:

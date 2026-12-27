@@ -1,6 +1,7 @@
 """What each role must return. The schemas are sent to the coding agent."""
 
 import operator
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -64,6 +65,14 @@ class Scores(Strict):
     scores: list[Score] = Field(description="One score per finding")
 
 
+# The security row of the review, the label of a suggestion and the title of
+# a finding posted on its line
+SECURITY = re.compile(
+    r"^Security concerns:|\[security\b|^\*\*[^*\n]*security[^*\n]*\*\*",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
 class Finding(Strict):
     """A finding of the PR Agent review."""
 
@@ -74,6 +83,10 @@ class Finding(Strict):
     changes_spec: bool = False
     # Whether the worker fixes it. Empty until that is decided.
     accepted: bool | None = None
+
+    @property
+    def about_security(self) -> bool:
+        return SECURITY.search(self.text) is not None
 
 
 class State(Strict):
