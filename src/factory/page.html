@@ -10,6 +10,11 @@
         --fg: #1c2230;
         --muted: #5d6677;
         --line: #8a93a5;
+        --panel: #fff;
+        --in: #0f7c86;
+        --in-bg: #e0f3f4;
+        --data: #a3640a;
+        --data-bg: #fbf0dc;
         --client: #3f7d1c;
         --client-bg: #e8f4dd;
         --logic: #4f46c8;
@@ -23,6 +28,12 @@
           --fg: #e6e9ef;
           --muted: #9aa3b4;
           --line: #6d7688;
+          --panel: #1b2029;
+          --in: #5fd0d9;
+          --in-bg: #12292c;
+          --data: #f0b35a;
+          --data-bg: #2e2412;
+          color-scheme: dark;
           --client: #9fd66f;
           --client-bg: #1c2b12;
           --logic: #a5a0ff;
@@ -33,11 +44,14 @@
       }
       body {
         margin: 0 auto;
-        max-width: 900px;
-        padding: 24px;
+        max-width: 760px;
+        padding: 40px 24px;
         background: var(--bg);
         color: var(--fg);
-        font-family: system-ui, Helvetica, sans-serif;
+        font:
+          16px/1.5 Inter,
+          system-ui,
+          sans-serif;
       }
       [hidden] {
         display: none !important;
@@ -49,43 +63,71 @@
         color: var(--muted);
         font-size: 14px;
       }
-      .client {
-        background: var(--client-bg);
-        border-color: var(--client);
+      h1 {
+        margin: 0;
+        font-size: 34px;
+      }
+      h1 a {
+        color: inherit;
+      }
+      .in {
+        --c: var(--in);
+        --c-bg: var(--in-bg);
       }
       .logic {
-        background: var(--logic-bg);
-        border-color: var(--logic);
+        --c: var(--logic);
+        --c-bg: var(--logic-bg);
+      }
+      .data {
+        --c: var(--data);
+        --c-bg: var(--data-bg);
+      }
+      .client {
+        --c: var(--client);
+        --c-bg: var(--client-bg);
       }
       .out {
-        background: var(--out-bg);
-        border-color: var(--out);
+        --c: var(--out);
+        --c-bg: var(--out-bg);
       }
       #stages {
         display: flex;
         align-items: center;
-        margin: 20px 0 10px;
+        margin: 24px 0 28px;
       }
       .stage {
-        flex: 0 0 auto;
-        min-width: 96px;
-        padding: 16px;
+        flex: 1;
+        height: 58px;
         border-radius: 10px;
-        border-style: solid;
-        border-width: 1.5px;
+        border: 1px solid var(--c);
+        background: var(--c-bg);
         color: var(--fg);
         font:
-          600 17px system-ui,
-          Helvetica,
+          600 15px Inter,
+          system-ui,
           sans-serif;
         cursor: pointer;
+        opacity: 0.4;
+      }
+      .stage.done {
+        opacity: 1;
+      }
+      .stage.now {
+        opacity: 1;
+        border-width: 2px;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          box-shadow: 0 0 16px var(--c);
+        }
       }
       .stage.selected {
-        border-width: 4px;
-        padding: 13.5px;
+        outline: 2px solid var(--fg);
+        outline-offset: 3px;
       }
       .arrow {
-        flex: 1;
+        width: 22px;
         height: 2px;
         background: var(--line);
         position: relative;
@@ -99,28 +141,54 @@
         border-left-color: var(--line);
         border-right-width: 0;
       }
-      .legend span {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        border-radius: 3px;
-        border: 1px solid;
-        margin: 0 4px 0 14px;
-        vertical-align: -1px;
-      }
       details,
       #pause {
+        background: var(--panel);
         border: 1px solid var(--line);
         border-radius: 10px;
-        padding: 10px 14px;
-        margin: 10px 0;
+        margin: 0 0 10px;
+      }
+      #pause {
+        border: 2px solid var(--fg);
+        padding: 18px 20px;
+        margin-bottom: 24px;
+      }
+      details {
+        border-left: 6px solid var(--c);
+        padding: 0 18px;
+      }
+      details[open] {
+        padding-bottom: 14px;
       }
       summary {
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+        padding: 14px 0;
         cursor: pointer;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::after {
+        content: "+";
+        margin-left: auto;
+        color: var(--muted);
+      }
+      details[open] summary::after {
+        content: "−";
+      }
+      summary a {
+        color: var(--c);
+        font-weight: 600;
       }
       .time {
-        font-family: "Courier New", Courier, monospace;
-        margin-right: 10px;
+        font:
+          700 16px Courier,
+          "Courier New",
+          monospace;
+        color: var(--c);
       }
       h3 {
         font-size: 14px;
@@ -179,26 +247,21 @@
     </style>
   </head>
   <body>
-    <h1 id="title">Factory run</h1>
-    <div>
+    <h1><a id="title" target="_blank" rel="noreferrer">Factory run</a></h1>
+    <div id="subtitle" class="muted"></div>
+    <div class="muted">
       <span id="status">Connecting</span>
       <a id="pr" target="_blank" rel="noreferrer" hidden>PR</a>
     </div>
     <div id="stages"></div>
-    <div class="muted legend">
-      <span class="client"></span>Person<span class="logic"></span>Logic<span
-        class="out"
-      ></span
-      >Output
-    </div>
     <div id="pause" hidden></div>
     <div id="steps"></div>
     <script>
       const STAGES = [
-        ["Spec", "client"],
+        ["Spec", "in"],
         ["Worker", "logic"],
-        ["Checks", "logic"],
-        ["QA", "logic"],
+        ["Checks", "data"],
+        ["QA", "client"],
         ["PR", "out"],
       ];
       const byId = (id) => document.getElementById(id);
@@ -243,6 +306,31 @@
         });
       }
 
+      function markStages() {
+        const last = state.steps.at(-1);
+        const reached = STAGES.findIndex(([name]) => name === last?.stage);
+        byId("stages")
+          .querySelectorAll("button")
+          .forEach((button, index) => {
+            const done = state.status === "delivered" || index < reached;
+            button.classList.toggle("done", done);
+            button.classList.toggle("now", !done && index === reached);
+          });
+      }
+
+      // The link sits on the step that opened the pull request
+      function linkPullRequest() {
+        const opened = state.steps.find((step) => step.url);
+        if (!opened) return;
+        const box = byId("steps").querySelector(`[data-id="${opened.id}"]`);
+        if (box.querySelector("summary a")) return;
+        const link = element("a", "PR");
+        link.href = state.pr_link;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        box.querySelector("summary").append(link);
+      }
+
       function sections(parts) {
         return parts.flatMap((part) => [
           element("h3", part.label),
@@ -251,15 +339,19 @@
       }
 
       function drawStep(step) {
-        const box = element("details");
+        const type = Object.fromEntries(STAGES)[step.stage];
+        const box = element("details", "", type);
         box.dataset.id = step.id;
         box.dataset.stage = step.stage;
         box.open = view.open.includes(step.id);
         const summary = element("summary");
-        const time = new Date(step.time * 1000).toLocaleTimeString("en-GB");
+        const time = new Date(step.time * 1000).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
         summary.append(
           element("span", time, "time"),
-          element("span", step.stage + " · " + step.title),
+          element("span", step.title),
         );
         box.append(summary, ...sections(step.detail));
         box.ontoggle = () => {
@@ -431,7 +523,9 @@
           save();
           byId("steps").replaceChildren();
         }
-        byId("title").textContent = "Factory run " + state.ticket;
+        byId("title").textContent = state.ticket;
+        if (state.ticket_link) byId("title").href = state.ticket_link;
+        byId("subtitle").textContent = state.title;
         byId("status").textContent = state.reason
           ? state.status + ": " + state.reason
           : state.status;
@@ -439,7 +533,11 @@
         byId("pr").href = state.pr_link;
         // Steps never change, so the ones on the page stay as they are
         const drawn = byId("steps").children.length;
-        byId("steps").append(...state.steps.slice(drawn).map(drawStep));
+        byId("steps").prepend(
+          ...state.steps.slice(drawn).map(drawStep).reverse(),
+        );
+        markStages();
+        linkPullRequest();
         filterSteps();
         const pause = state.pause ? state.pause.id : null;
         if (pause !== shownPause) {

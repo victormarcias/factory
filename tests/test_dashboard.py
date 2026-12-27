@@ -473,17 +473,16 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
 @pytest.mark.parametrize(
     "part",
     [
-        # Stages, colors, legend and themes
-        '["Spec", "client"]',
-        '["Checks", "logic"]',
+        # Stages, colors and themes
+        '["Spec", "in"]',
+        '["Checks", "data"]',
         '["PR", "out"]',
         "prefers-color-scheme: dark",
-        "Person<span",
         # Only the steps of the chosen stage
         "step.dataset.stage !== view.stage",
         # Time, detail and what stays after a reload
         '"Courier New"',
-        'element("details")',
+        'element("details", "", type)',
         "localStorage.setItem(key, JSON.stringify(view))",
         "JSON.parse(localStorage.getItem(key))",
         # A stage chosen before the key changes is saved under the new one
@@ -491,7 +490,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         'new EventSource("/events")',
         # Confetti, once
         'state.status !== "delivered" || localStorage.getItem(done)',
-        ">PR</a>",
+        'element("a", "PR")',
     ],
 )
 def test_the_page_has(part: str) -> None:

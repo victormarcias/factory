@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from factory.errors import FactoryError
 from factory.graph import spec_sections
 from factory.journal import Section
-from factory.models import Finding, Question
+from factory.models import Finding, Question, Spec
 from factory.runs import Runs, Work
 
 HOST = "127.0.0.1"
@@ -242,8 +242,12 @@ class Board:
             status, reason, pause = self.status, self.reason, self.pause
         steps = self.runs.journal.steps(ticket)
         urls = [step["url"] for step in steps if step["url"]]
+        spec = self.runs.snapshot(ticket).values.get("spec")
+        template = self.runs.factory.settings.ticket_url
         return {
             "ticket": ticket,
+            "ticket_link": template.replace("{ticket}", ticket),
+            "title": Spec.model_validate(spec).title if spec else "",
             "run": self.runs.journal.run_id(ticket),
             "status": status,
             "ended": status not in {"running", "waiting", "stopped"},
