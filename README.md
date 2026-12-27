@@ -22,10 +22,12 @@ In a repo where a workflow of `.github/workflows/` uses `pr-agent`, the run
 waits up to 10 minutes for the review of each pushed commit. A review that fails
 or does not arrive stops the run, and `retry` waits again.
 
-The PO scores each finding of the review from 1 to 10:
+The PO scores each finding of the review from 1 to 10. A security finding goes
+to the user at any score:
 
 | Finding                  | What happens                |
 | ------------------------ | --------------------------- |
+| About security           | The user accepts or rejects |
 | 7 or more                | The worker fixes it         |
 | 5 or 6                   | The user accepts or rejects |
 | Less than 5              | Noted on the pull request   |

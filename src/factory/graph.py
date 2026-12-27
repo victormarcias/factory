@@ -75,7 +75,8 @@ def pull_request_body(ticket: str, spec: Spec) -> str:
 
 
 def needs_user(finding: Finding) -> bool:
-    return finding.changes_spec or ASK_SCORE <= (finding.score or 0) < FIX_SCORE
+    asked = ASK_SCORE <= (finding.score or 0) < FIX_SCORE
+    return finding.about_security or finding.changes_spec or asked
 
 
 def finding_note(finding: Finding) -> str:
