@@ -7,7 +7,7 @@ from conftest import make_review, make_spec
 from factory.agent import build_arguments, parse_answer
 from factory.checks import invalid_command, run_command
 from factory.errors import FactoryError
-from factory.git import Repo, secret_files
+from factory.git import Repo, RunBranch, secret_files
 from factory.graph import review_feedback
 from factory.models import WorkerReport
 from factory.prompts import rules
@@ -83,7 +83,7 @@ def test_a_review_must_cover_every_criterion() -> None:
 
 def test_the_factory_only_pushes_its_own_branches(tmp_path: Path) -> None:
     with pytest.raises(FactoryError, match="not a branch of the factory"):
-        Repo(tmp_path).push("main")
+        RunBranch(Repo(tmp_path), "main", "main").push()
 
 
 def test_rules_join_the_shared_and_repo_files(tmp_path: Path) -> None:

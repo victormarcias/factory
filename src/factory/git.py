@@ -60,43 +60,6 @@ class Repo:
         )
         return bool(names.output.strip())
 
-    def require_branch(self, branch: str) -> None:
-        current = self.git("branch", "--show-current").output.strip()
-        if current != branch:
-            raise FactoryError(
-                f"{self.path.name} is on {current or 'no branch'}, not on {branch}."
-            )
-
-    def stage_all(self) -> None:
-        self.git("add", "--all")
-
-    def staged_files(self) -> list[str]:
-        output = self.git("diff", "--cached", "--name-only", "-z").output
-        return [name for name in output.split("\0") if name]
-
-    def staged_diff(self) -> str:
-        return self.git("diff", "--cached", "--no-ext-diff", "--no-color").output
-
-    def run_commit_hook(self) -> Result:
-        return self.git("hook", "run", "--ignore-missing", "pre-commit", check=False)
-
-    def commit(self, message: str) -> None:
-        self.stage_all()
-        if self.staged_files():
-            self.git("commit", "-m", message)
-
-    def push(self, branch: str) -> None:
-        if not branch.startswith(BRANCH_PREFIX):
-            raise FactoryError(f"{branch} is not a branch of the factory.")
-        self.git("push", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
-
-    def stash(self, message: str) -> None:
-        if self.git("status", "--porcelain").output.strip():
-            self.git("stash", "push", "--include-untracked", "-m", message)
-
-    def switch(self, branch: str) -> None:
-        self.git("switch", branch)
-
     def open_pull_request(self, base: str, branch: str, title: str, body: str) -> str:
         found = self.gh(
             "pr", "list", "--head", branch, "--state", "open", "--json", "url"
@@ -122,6 +85,69 @@ class Repo:
         if result.code != 0:
             raise FactoryError(f"gh failed: {result.errors.strip()[-2000:]}")
         return result.output.strip()
+
+
+@dataclass(frozen=True)
+class RunBranch:
+    """The branch of a run. Every action first checks that it is checked out."""
+
+    repo: Repo
+    base: str
+    branch: str
+
+    def verify(self) -> None:
+        current = self.repo.git("branch", "--show-current").output.strip()
+        if current != self.branch:
+            raise FactoryError(
+                f"{self.repo.path.name} is on {current or 'no branch'}, "
+                f"not on {self.branch}."
+            )
+
+    def stage(self) -> None:
+        self.verify()
+        self.repo.git("add", "--all")
+
+    def staged_files(self) -> list[str]:
+        self.verify()
+        output = self.repo.git("diff", "--cached", "--name-only", "-z").output
+        return [name for name in output.split("\0") if name]
+
+    def staged_diff(self) -> str:
+        self.verify()
+        return self.repo.git("diff", "--cached", "--no-ext-diff", "--no-color").output
+
+    def run_commit_hook(self) -> Result:
+        self.verify()
+        return self.repo.git(
+            "hook", "run", "--ignore-missing", "pre-commit", check=False
+        )
+
+    def commit(self, message: str) -> None:
+        self.stage()
+        if self.staged_files():
+            self.repo.git("commit", "-m", message)
+
+    def push(self) -> None:
+        if not self.branch.startswith(BRANCH_PREFIX):
+            raise FactoryError(f"{self.branch} is not a branch of the factory.")
+        self.verify()
+        refspec = f"refs/heads/{self.branch}:refs/heads/{self.branch}"
+        self.repo.git("push", "origin", refspec)
+
+    def deliver(self, title: str, body: str) -> str:
+        """Commits, pushes, opens the pull request and returns to the base."""
+        self.commit(title)
+        self.push()
+        url = self.repo.open_pull_request(self.base, self.branch, f"🤖 {title}", body)
+        self.repo.git("switch", self.base)
+        return url
+
+    def abandon(self, message: str) -> None:
+        """Stashes the work and returns to the base."""
+        self.verify()
+        if self.repo.git("status", "--porcelain").output.strip():
+            self.repo.git("stash", "push", "--include-untracked", "-m", message)
+        self.repo.git("switch", self.base)
 
 
 def secret_files(names: list[str]) -> list[str]:

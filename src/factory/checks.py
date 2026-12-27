@@ -5,7 +5,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from factory.git import Repo, secret_files
+from factory.git import RunBranch, secret_files
 from factory.process import run
 
 SHELL_CHARACTERS = set("|&;<>()$`\\\n*?~")
@@ -28,20 +28,20 @@ def invalid_command(command: str) -> str | None:
 
 
 def run_checks(
-    repo: Repo, folder: Path, commands: Sequence[str], timeout: float
+    branch: RunBranch, folder: Path, commands: Sequence[str], timeout: float
 ) -> str:
     """Returns the first failure, or an empty text when everything passes."""
-    repo.stage_all()
-    if not repo.staged_files():
+    branch.stage()
+    if not branch.staged_files():
         return "Nothing changed in the repo."
     for command in commands:
         if failure := run_command(command, folder, timeout):
             return failure
     # The commands may have written files of their own
-    repo.stage_all()
-    if secrets := secret_files(repo.staged_files()):
+    branch.stage()
+    if secrets := secret_files(branch.staged_files()):
         return f"These files may hold secrets and must go: {', '.join(secrets)}"
-    hook = repo.run_commit_hook()
+    hook = branch.run_commit_hook()
     if hook.code != 0:
         return describe("The commit hook", hook.output + hook.errors)
     return ""
