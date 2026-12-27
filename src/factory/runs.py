@@ -1,8 +1,10 @@
 """Starts, resumes and reports runs. One run per ticket."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -16,6 +18,17 @@ from factory.models import State
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
 RECURSION_LIMIT = 1000
+
+
+class Pending(TypedDict):
+    id: int
+
+
+class Waiting(TypedDict):
+    """What an interrupted run shows. The rest depends on what it waits for."""
+
+    actions: list[str]
+    findings: NotRequired[list[Pending]]
 
 
 @dataclass(frozen=True)
@@ -56,7 +69,13 @@ class Runs:
         return self.report(ticket)
 
     def resume(
-        self, ticket: str, action: str, note: str, rounds: int
+        self,
+        ticket: str,
+        action: str,
+        note: str,
+        rounds: int,
+        accept: Sequence[int] = (),
+        reject: Sequence[int] = (),
     ) -> dict[str, object]:
         config, snapshot = self.config(ticket), self.snapshot(ticket)
         if action == "abandon" and snapshot.next and not snapshot.interrupts:
@@ -77,7 +96,18 @@ class Runs:
             raise FactoryError(f"{action} needs a note with what to change.")
         if rounds < 1:
             raise FactoryError("The number of rounds must be positive.")
-        answer = {"action": action, "note": note, "rounds": rounds}
+        if action == "decide":
+            pending = sorted(f["id"] for f in waiting.get("findings", []))
+            if sorted([*accept, *reject]) != pending:
+                raise FactoryError(
+                    f"Accept or reject each of these findings once: {pending}."
+                )
+        answer = {
+            "action": action,
+            "note": note,
+            "rounds": rounds,
+            "accept": list(accept),
+        }
         self.graph.invoke(Command(resume=answer), config)
         return self.report(ticket)
 
@@ -111,5 +141,7 @@ class Runs:
         }
 
     @staticmethod
-    def waiting(snapshot: StateSnapshot) -> dict[str, list[str]] | None:
-        return snapshot.interrupts[0].value if snapshot.interrupts else None
+    def waiting(snapshot: StateSnapshot) -> Waiting | None:
+        if not snapshot.interrupts:
+            return None
+        return cast(Waiting, snapshot.interrupts[0].value)

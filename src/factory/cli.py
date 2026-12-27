@@ -32,10 +32,13 @@ def parser() -> argparse.ArgumentParser:
     resume = commands.add_parser("resume", help="answer a run that is waiting")
     resume.add_argument("ticket")
     resume.add_argument(
-        "action", choices=["approve", "revise", "more", "respec", "abandon"]
+        "action",
+        choices=["approve", "revise", "more", "respec", "decide", "abandon"],
     )
     resume.add_argument("--note", default="", help="what to change in the spec")
     resume.add_argument("--rounds", type=int, default=1, help="rounds to add")
+    for name, text in (("--accept", "findings to fix"), ("--reject", "to leave")):
+        resume.add_argument(name, type=int, nargs="+", default=[], help=text)
 
     for name, text in (
         ("retry", "repeat the step that failed"),
@@ -74,7 +77,12 @@ def execute(options: argparse.Namespace) -> dict[str, object]:
                     return runs.start(options.ticket, text, options.repo)
                 case "resume":
                     return runs.resume(
-                        options.ticket, options.action, options.note, options.rounds
+                        options.ticket,
+                        options.action,
+                        options.note,
+                        options.rounds,
+                        options.accept,
+                        options.reject,
                     )
                 case _:
                     return runs.retry(options.ticket)

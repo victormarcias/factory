@@ -2,7 +2,7 @@
 
 Turns a ticket into a pull request with three agents.
 
-![Flow from the ticket to the pull request](docs/flow.svg)
+![Flow from the ticket to the reviewed pull request](docs/flow.svg)
 
 1. The PO reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
@@ -15,6 +15,29 @@ Turns a ticket into a pull request with three agents.
 
 After 5 rejected rounds the run stops and asks: more rounds, a new spec or
 abandon. Abandoned work goes to a Git stash.
+
+## Review
+
+In a repo where a workflow of `.github/workflows/` uses `pr-agent`, the run
+waits up to 10 minutes for the review of each pushed commit. A review that fails
+or does not arrive stops the run, and `retry` waits again.
+
+The PO scores each finding of the review from 1 to 10:
+
+| Finding                  | What happens                |
+| ------------------------ | --------------------------- |
+| 7 or more                | The worker fixes it         |
+| 5 or 6                   | The user accepts or rejects |
+| Less than 5              | Noted on the pull request   |
+| Its fix changes the spec | The user accepts or rejects |
+
+- A rejected finding is noted on the pull request. An accepted spec change is
+  added to the criteria.
+- A fix passes the checks and QA, and is pushed to the same pull request. Its
+  rounds count from zero, and running out of them offers more rounds or abandon.
+- A pull request gets 2 fixes at most. The findings of the next review are noted
+  on it as pending.
+- Abandoning leaves the pull request open and stashes the unfinished fix.
 
 ## Modes
 
@@ -48,6 +71,7 @@ uv run factory resume DEV-12 approve
 uv run factory resume DEV-12 revise --note "Leave the API out"
 uv run factory resume DEV-12 more --rounds 2
 uv run factory resume DEV-12 respec --note "Use the old format"
+uv run factory resume DEV-12 decide --accept 1 3 --reject 2
 uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
 uv run factory status DEV-12

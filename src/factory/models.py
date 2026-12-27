@@ -52,6 +52,30 @@ class Review(Strict):
     problems: list[str] = Field(description="Bugs that block the approval")
 
 
+class Score(Strict):
+    id: int = Field(description="Number of the finding")
+    score: int = Field(ge=1, le=10, description="Severity of the finding")
+    changes_spec: bool = Field(
+        description="Fixing the finding changes the approved spec"
+    )
+
+
+class Scores(Strict):
+    scores: list[Score] = Field(description="One score per finding")
+
+
+class Finding(Strict):
+    """A finding of the PR Agent review."""
+
+    id: int
+    text: str
+    # Empty until the PO scores it
+    score: int | None = None
+    changes_spec: bool = False
+    # Whether the worker fixes it. Empty until that is decided.
+    accepted: bool | None = None
+
+
 class State(Strict):
     """What a run remembers. The nodes return plain values."""
 
@@ -71,5 +95,10 @@ class State(Strict):
     decision: str = ""
     outcome: str = ""
     pr_url: str = ""
+    # Last commit pushed to a pull request that gets a review
+    head: str = ""
+    # Fixes of the review already pushed
+    fixes: int = 0
+    findings: list[Finding] = Field(default_factory=list[Finding])
     # API list price of every agent call, added up
     cost_usd: Annotated[float, operator.add] = 0.0

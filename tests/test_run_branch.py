@@ -33,6 +33,9 @@ ACTIONS: list[Callable[[RunBranch], object]] = [
     lambda run: run.push(),
     lambda run: run.deliver("Work", "Body"),
     lambda run: run.abandon("Work"),
+    lambda run: run.abandon("Work", "0000"),
+    lambda run: run.head(),
+    lambda run: run.leave(),
 ]
 
 

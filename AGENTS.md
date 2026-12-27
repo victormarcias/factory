@@ -4,7 +4,8 @@ Turns a ticket into a pull request with three agents: PO, worker and QA. The
 flow is a LangGraph graph in `src/factory/graph.py`.
 
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
-  `cli.py` prints the result as one JSON object.
+  `cli.py` prints the result as one JSON object. `review.py` reads the PR Agent
+  review.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
 - The agents never get Git, network tools or commands outside the spec. A

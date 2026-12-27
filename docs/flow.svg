@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420"
-    viewBox="0 0 1200 420" role="img"
-    aria-label="Flow from the ticket to the pull request">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="570"
+    viewBox="0 0 1200 570" role="img"
+    aria-label="Flow from the ticket to the reviewed pull request">
   <style>
     svg {
       --bg: #f6f7f9; --fg: #1c2230; --muted: #5d6677; --line: #8a93a5;
@@ -37,7 +37,7 @@
       <path class="head" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" width="1200" height="420" rx="12"/>
+  <rect class="bg" width="1200" height="570" rx="12"/>
 
   <!-- Spec -->
   <rect class="box in" x="30" y="70" width="240" height="70" rx="10"/>
@@ -80,13 +80,35 @@
   <path class="a" d="M450 300V345"/>
   <text class="s mid" x="300" y="336">rejected</text>
 
+  <!-- Review -->
+  <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="460">PR Agent</text>
+  <text class="s" x="946" y="483">each push, 10 min wait</text>
+  <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="460">PO</text>
+  <text class="s" x="646" y="483">scores each finding</text>
+  <rect class="box client" x="330" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="346" y="460">User</text>
+  <text class="s" x="346" y="483">accepts or rejects</text>
+  <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
+  <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
+  <path class="a" d="M630 465H570" marker-end="url(#ar)"/>
+  <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
+  <text class="s mid" x="420" y="376">7 or more</text>
+  <path class="a" d="M330 465H60V300" marker-end="url(#ar)"/>
+  <text class="s mid" x="195" y="456">accepted</text>
+  <text class="s mid" x="600" y="522">5, 6 or a spec change: the user</text>
+  <text class="s mid" x="870" y="522">below 5: noted</text>
+
+  <text class="s" x="30" y="549">Abandon: an open pull request stays open</text>
+
   <!-- Legend -->
-  <rect class="in" x="850" y="383" width="12" height="12" rx="3"/>
-  <text class="s" x="869" y="394">Input</text>
-  <rect class="client" x="930" y="383" width="12" height="12" rx="3"/>
-  <text class="s" x="949" y="394">Person</text>
-  <rect class="logic" x="1018" y="383" width="12" height="12" rx="3"/>
-  <text class="s" x="1037" y="394">Logic</text>
-  <rect class="out" x="1096" y="383" width="12" height="12" rx="3"/>
-  <text class="s" x="1115" y="394">Output</text>
+  <rect class="in" x="850" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="869" y="549">Input</text>
+  <rect class="client" x="930" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="949" y="549">Person</text>
+  <rect class="logic" x="1018" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1037" y="549">Logic</text>
+  <rect class="out" x="1096" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1115" y="549">Output</text>
 </svg>
