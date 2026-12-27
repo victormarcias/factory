@@ -14,7 +14,7 @@ from factory import prompts
 from factory.agent import Agent
 from factory.checks import invalid_command, run_checks
 from factory.errors import FactoryError
-from factory.git import Repo
+from factory.git import Repo, RunBranch
 from factory.models import Review, Spec, State, WorkerReport
 from factory.settings import Settings
 
@@ -85,6 +85,9 @@ class Factory:
     def rules(self, repo: Path, folder: Path) -> str:
         shared = self.settings.rules_file
         return prompts.rules(repo, folder, self.root / shared if shared else None)
+
+    def run_branch(self, state: State) -> RunBranch:
+        return RunBranch(Repo(Path(state.repo)), state.base, state.branch)
 
     def prototypes_repo(self) -> Path:
         return find_repo(self.root, self.settings.prototypes_repo)
@@ -157,12 +160,10 @@ class Factory:
             "feedback": "",
             "note": "",
         }
-        repo = Repo(Path(state.repo))
-        branch = state.branch
-        if branch:
-            repo.require_branch(branch)
+        if state.branch:
+            self.run_branch(state).verify()
             return fresh
-        base, branch = repo.create_branch(state.ticket)
+        base, branch = Repo(Path(state.repo)).create_branch(state.ticket)
         log(f"Branch {branch} from {base}")
         return {**fresh, "base": base, "branch": branch}
 
@@ -170,7 +171,7 @@ class Factory:
         rounds = state.rounds + 1
         log(f"Worker: round {rounds} of {state.limit}")
         repo, folder, spec = Path(state.repo), self.folder(state), self.spec(state)
-        Repo(repo).require_branch(state.branch)
+        self.run_branch(state).verify()
         folder.mkdir(parents=True, exist_ok=True)
         answer = self.agent(
             prompts.worker_prompt(
@@ -189,10 +190,8 @@ class Factory:
 
     def check(self, state: State) -> Update:
         log("Checks: tests and linter")
-        repo = Repo(Path(state.repo))
-        repo.require_branch(state.branch)
         failure = run_checks(
-            repo,
+            self.run_branch(state),
             self.folder(state),
             self.spec(state).commands,
             self.settings.command_timeout_minutes * 60,
@@ -202,8 +201,9 @@ class Factory:
     def qa(self, state: State) -> Update:
         log("QA: reviewing the change")
         repo, folder, spec = Path(state.repo), self.folder(state), self.spec(state)
+        diff = self.run_branch(state).staged_diff()
         answer = self.agent(
-            prompts.qa_prompt(spec, self.rules(repo, folder), Repo(repo).staged_diff()),
+            prompts.qa_prompt(spec, self.rules(repo, folder), diff),
             Review,
             model=self.settings.models.qa,
             folder=folder,
@@ -231,24 +231,14 @@ class Factory:
 
     def deliver(self, state: State) -> Update:
         log("Delivery: opening the pull request")
-        repo, spec = Repo(Path(state.repo)), self.spec(state)
-        base, branch = state.base, state.branch
-        repo.require_branch(branch)
-        repo.commit(spec.title)
-        repo.push(branch)
-        url = repo.open_pull_request(
-            base, branch, f"🤖 {spec.title}", pull_request_body(state.ticket, spec)
-        )
-        repo.switch(base)
+        spec = self.spec(state)
+        body = pull_request_body(state.ticket, spec)
+        url = self.run_branch(state).deliver(spec.title, body)
         return {"outcome": "delivered", "pr_url": url}
 
     def abandon(self, state: State) -> Update:
-        branch = state.branch
-        if branch:
-            repo = Repo(Path(state.repo))
-            repo.require_branch(branch)
-            repo.stash(f"factory {state.ticket}")
-            repo.switch(state.base)
+        if state.branch:
+            self.run_branch(state).abandon(f"factory {state.ticket}")
         return {"outcome": "abandoned"}
 
     # Routes
