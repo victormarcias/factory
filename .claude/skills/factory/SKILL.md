@@ -1,8 +1,10 @@
---- name: factory description: Turn a Linear ticket into a pull request with a
-PO, a worker and a QA agent that iterate up to 5 rounds, while the user
-approves the spec and decides on the run's page. Use when the user runs
-/factory with a ticket id, or asks the factory to build, resume, retry or
-abandon a ticket. model: sonnet metadata: author: Victor Marcias ---
+---
+name: factory
+description: Turn a Linear ticket into a pull request with a PO, a worker and a QA agent that iterate up to 5 rounds, while the user approves the spec and decides on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+model: sonnet
+metadata:
+  author: Victor Marcias
+---
 
 # factory
 
