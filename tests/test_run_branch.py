@@ -56,7 +56,7 @@ def test_no_action_touches_another_branch(
     assert not (root / "gh.log").exists()
 
 
-def test_the_tester_never_reviews_another_branch(
+def test_the_reviewer_never_reads_another_branch(
     root: Path, make_runs: Callable[..., Runs]
 ) -> None:
     agent = FakeAgent()
@@ -70,5 +70,5 @@ def test_the_tester_never_reviews_another_branch(
         spec=make_spec(),
     )
     with pytest.raises(FactoryError, match=WRONG_BRANCH):
-        make_runs(agent).factory.tester(state)
+        make_runs(agent).factory.reviewer(state)
     assert agent.calls == []

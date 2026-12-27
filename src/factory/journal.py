@@ -10,21 +10,29 @@ from pathlib import Path
 from typing import Literal, TypedDict, cast
 from uuid import uuid4
 
-type Stage = Literal["Spec", "Worker", "Checks", "Tester", "PR"]
+type Stage = Literal["Spec", "Worker", "Checks", "Reviewer", "Ready for Approval"]
 
 STAGES: dict[str, Stage] = {
     "analyst": "Spec",
     "approve_spec": "Spec",
     "prepare": "Worker",
     "worker": "Worker",
+    "ask_user": "Worker",
     "check": "Checks",
-    "tester": "Tester",
+    "reviewer": "Reviewer",
+    "deliver": "Reviewer",
+    "await_review": "Reviewer",
+    "score": "Reviewer",
+    "apply_review": "Reviewer",
+    "push_fix": "Reviewer",
+    "unresolved": "Reviewer",
+    "abandon": "Reviewer",
 }
 
 
 def stage_of(node: str) -> Stage:
-    """Every node after the tester belongs to the pull request."""
-    return STAGES.get(node, "PR")
+    """Every other node leaves the run to the user."""
+    return STAGES.get(node, "Ready for Approval")
 
 
 class Section(TypedDict):

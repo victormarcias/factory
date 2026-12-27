@@ -1,7 +1,7 @@
 """Starts, resumes and reports runs. One run per ticket."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
@@ -26,15 +26,12 @@ SPEC_NODES = ("analyst", "approve_spec")
 type Work = Callable[[], None]
 
 
-class Pending(TypedDict):
-    id: int
-
-
 class Waiting(TypedDict):
     """What an interrupted run shows. The rest depends on what it waits for."""
 
     actions: list[str]
-    findings: NotRequired[list[Pending]]
+    # What blocks the worker, when that is why the run waits
+    reason: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -108,14 +105,7 @@ class Runs:
         pending = self.snapshot(ticket).next
         return action == "approve" or bool(pending) and pending[0] not in SPEC_NODES
 
-    def answer(
-        self,
-        ticket: str,
-        action: str,
-        note: str = "",
-        accept: Sequence[int] = (),
-        reject: Sequence[int] = (),
-    ) -> Work:
+    def answer(self, ticket: str, action: str, note: str = "") -> Work:
         """Checks the answer against the pause of the run, without changing it."""
         snapshot = self.snapshot(ticket)
         waiting = self.waiting(snapshot)
@@ -130,16 +120,10 @@ class Runs:
             raise FactoryError(f"{action} is not valid now. Use: {', '.join(actions)}.")
         if action == "revise" and not note.strip():
             raise FactoryError(f"{action} needs a note with what to change.")
-        if action == "decide" and waiting:
-            pending = sorted(f["id"] for f in waiting.get("findings", []))
-            if sorted([*accept, *reject]) != pending:
-                raise FactoryError(
-                    f"Accept or reject each of these findings once: {pending}."
-                )
-        reply = {"action": action, "note": note, "accept": list(accept)}
+        reply = {"action": action, "note": note}
 
         def work() -> None:
-            self.record_decision(ticket, action, note, accept, reject)
+            self.record_decision(ticket, action, note)
             if not stopped:
                 self.advance(ticket, Command(resume=reply))
                 return
@@ -154,21 +138,10 @@ class Runs:
 
         return work
 
-    def record_decision(
-        self,
-        ticket: str,
-        action: str,
-        note: str,
-        accept: Sequence[int],
-        reject: Sequence[int],
-    ) -> None:
+    def record_decision(self, ticket: str, action: str, note: str) -> None:
         state = self.state(ticket)
         stage = stage_of(self.snapshot(ticket).next[0])
-        detail = sections(
-            note=note,
-            fix=", ".join(map(str, accept)),
-            leave=", ".join(map(str, reject)),
-        )
+        detail = sections(note=note)
         if action == "approve" and state.spec:
             self.journal.add(state.ticket, stage, "Spec approved", detail)
             self.journal.fact(
@@ -179,14 +152,7 @@ class Runs:
             )
             return
         self.journal.add(state.ticket, stage, f"Decision: {action}", detail)
-        self.journal.fact(
-            state.ticket,
-            "decision",
-            action=action,
-            note=note,
-            accept=list(accept),
-            reject=list(reject),
-        )
+        self.journal.fact(state.ticket, "decision", action=action, note=note)
 
     def failed_step(self, ticket: str) -> Work:
         snapshot = self.snapshot(ticket)
@@ -198,15 +164,8 @@ class Runs:
         self.new_run(ticket, request, repo)()
         return self.report(ticket)
 
-    def resume(
-        self,
-        ticket: str,
-        action: str,
-        note: str = "",
-        accept: Sequence[int] = (),
-        reject: Sequence[int] = (),
-    ) -> dict[str, object]:
-        self.answer(ticket, action, note, accept, reject)()
+    def resume(self, ticket: str, action: str, note: str = "") -> dict[str, object]:
+        self.answer(ticket, action, note)()
         return self.report(ticket)
 
     def retry(self, ticket: str) -> dict[str, object]:

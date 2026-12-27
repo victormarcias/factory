@@ -37,11 +37,11 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("ticket")
     resume.add_argument(
         "action",
-        choices=["approve", "revise", "decide", "abandon"],
+        choices=["approve", "revise", "continue", "abandon"],
     )
-    resume.add_argument("--note", default="", help="what to change in the spec")
-    for name, text in (("--accept", "findings to fix"), ("--reject", "to leave")):
-        resume.add_argument(name, type=int, nargs="+", default=[], help=text)
+    resume.add_argument(
+        "--note", default="", help="what to change in the spec, or to tell the worker"
+    )
 
     for name, text in (
         ("retry", "repeat the step that failed"),
@@ -100,13 +100,7 @@ def execute(
                         text = file.read_text() if file else sys.stdin.read()
                         return runs.new_run(options.ticket, text, options.repo)
                     case "resume":
-                        return runs.answer(
-                            options.ticket,
-                            options.action,
-                            options.note,
-                            options.accept,
-                            options.reject,
-                        )
+                        return runs.answer(options.ticket, options.action, options.note)
                     case _:
                         return runs.failed_step(options.ticket)
 

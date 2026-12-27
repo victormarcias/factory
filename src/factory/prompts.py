@@ -28,14 +28,18 @@ build and a reviewer can check. Read the repo first. You only read.
   language of the ticket.
 """
 
-ANALYST_SCORES = """\
-You are the analyst. An automatic reviewer left findings on the pull
+REVIEWER_SCORES = """\
+You are the reviewer. An automatic reviewer left findings on the pull
 request that builds the spec. Score each one. Read the repo first. You only
 read.
 
 - `score` is the severity, from 1 to 10. A finding that is wrong scores 1.
 - Set `changes_spec` when fixing the finding changes the approved spec: it goes
   against a criterion, or asks for behavior that no criterion covers.
+- A finding that scores less than 5 or changes the spec is not fixed, and its
+  `reason` is posted on the pull request for the user. Say there whether the
+  finding is right, what happens if it stays, and what is wrong with the
+  suggested fix, if anything is.
 - Answer every finding, with its number as `id`.
 """
 
@@ -48,10 +52,13 @@ You are the developer. Build the spec in this repo.
 - You can only run the commands of the spec. Run them before you finish.
 - The working tree may hold an earlier attempt: reuse or replace it.
 - Git is not available: leave the changes in the working tree.
+- When something that only the user can solve stops the work, like a denied
+  permission, say in `blocked` what it is and what you need. Finish the rest
+  first. A failing test or a hard problem is yours to solve, never a block.
 """
 
-TESTER = """\
-You are the tester. The commands of the spec already passed. Decide whether
+REVIEWER = """\
+You are the reviewer. The commands of the spec already passed. Decide whether
 the change meets each criterion. You only read.
 
 - Judge the code, not the intentions. Quote the file and line as evidence.
@@ -60,9 +67,13 @@ the change meets each criterion. You only read.
   worked before. Style and ideas for later stay out.
 - Set `tests_weakened` when a test was removed, skipped or loosened without the
   spec asking for it, or when a new test cannot fail.
+- An automatic reviewer reads the pull request after you. Choose its `effort`:
+  `high` for a change that can lose data, open a security hole, or break
+  concurrency, money or a public contract, or for logic that is hard to
+  follow. `low` for the rest. The size alone is not a reason for `high`.
 """
 
-TESTER_PROTOTYPE = """\
+REVIEWER_PROTOTYPE = """\
 - This is a prototype: do not ask for more tests, structure or edge cases than
   the criteria do.
 """
@@ -123,7 +134,7 @@ def scores_prompt(spec: Spec, rules: str, findings: list[str], note: str) -> str
         f"<finding id={number}>\n{text}\n</finding>"
         for number, text in enumerate(findings, 1)
     ]
-    return join(ANALYST_SCORES, rules, spec_text(spec), *numbered, note)
+    return join(REVIEWER_SCORES, rules, spec_text(spec), *numbered, note)
 
 
 def worker_prompt(
@@ -145,12 +156,18 @@ def worker_prompt(
     )
 
 
-def tester_prompt(spec: Spec, rules: str, diff: str) -> str:
+def diff_text(diff: str) -> str:
     cut = len(diff) > DIFF_LIMIT
     return join(
-        TESTER + (TESTER_PROTOTYPE if spec.mode == "prototype" else ""),
-        rules,
-        spec_text(spec),
         section("diff", diff[:DIFF_LIMIT]),
         "The diff is cut. Read the changed files in the repo." if cut else "",
+    )
+
+
+def reviewer_prompt(spec: Spec, rules: str, diff: str) -> str:
+    return join(
+        REVIEWER + (REVIEWER_PROTOTYPE if spec.mode == "prototype" else ""),
+        rules,
+        spec_text(spec),
+        diff_text(diff),
     )

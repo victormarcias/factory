@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from factory.errors import FactoryError
-from factory.models import Finding, Spec
+from factory.models import Spec
 from factory.runs import Runs, Work
 
 HOST = "127.0.0.1"
@@ -34,14 +34,6 @@ class Choice(TypedDict):
     effect: str
 
 
-class FindingChoice(TypedDict):
-    id: int
-    text: str
-    happened: str
-    fix: str
-    leave: str
-
-
 class Pause(TypedDict):
     """A question for the user, with its context."""
 
@@ -50,7 +42,8 @@ class Pause(TypedDict):
     happened: str
     changes: str
     actions: list[Choice]
-    findings: list[FindingChoice]
+    # Whether the answer can carry a text for the worker
+    note: bool
 
 
 class Reply(BaseModel):
@@ -60,8 +53,7 @@ class Reply(BaseModel):
 
     pause: int
     action: str
-    accept: list[int] = Field(default_factory=list[int])
-    reject: list[int] = Field(default_factory=list[int])
+    note: str = ""
 
 
 class Refused(Exception):
@@ -88,58 +80,38 @@ def pr_link(url: str) -> str:
     return urlunsplit(parts._replace(netloc="linear.review"))
 
 
-def finding_choice(data: dict[str, object]) -> FindingChoice:
-    finding = Finding.model_validate(data)
-    facts = [f"The review left a finding with score {finding.score}/10."]
-    if finding.about_security:
-        facts.append("It is about security.")
-    fix = "The worker fixes it, and the fix is pushed to the pull request."
-    if finding.changes_spec:
-        facts.append("Fixing it changes the approved spec.")
-        fix += " It is added to the criteria."
-    return {
-        "id": finding.id,
-        "text": finding.text,
-        "happened": " ".join(facts),
-        "fix": fix,
-        "leave": "It is noted on the pull request, and nothing changes.",
-    }
-
-
 def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
     snapshot = runs.snapshot(ticket)
-    waiting = cast(dict[str, object] | None, runs.waiting(snapshot))
-    pause: Pause = {
-        "id": number,
-        "kind": "stopped",
-        "happened": f"The step `{snapshot.next[0]}` failed: {error}",
-        "changes": "The run is paused, and the work stays where it is.",
-        "actions": [
-            choice("retry", "Retry", "Runs the step again."),
-            choice(
-                "abandon",
-                "Abandon",
-                "Ends the run. Unfinished work goes to a Git stash, and an open "
-                "pull request stays open.",
-            ),
-        ],
-        "findings": [],
-    }
-    if waiting is None:
-        return pause
-    findings = cast(list[dict[str, object]], waiting["findings"])
-    pause.update(
-        kind="review",
-        happened="The review of the pull request left findings to decide.",
-        changes="The findings to fix go back to the worker. The rest are noted "
-        "on the pull request.",
-        actions=[
-            choice("decide", "Send decision", "Applies the choice of each finding."),
-            choice("abandon", "Abandon", "Ends the run. The pull request stays open."),
-        ],
-        findings=[finding_choice(f) for f in findings],
+    waiting = runs.waiting(snapshot)
+    abandon = choice(
+        "abandon",
+        "Abandon",
+        "Ends the run. Unfinished work goes to a Git stash, and an open pull "
+        "request stays open.",
     )
-    return pause
+    changes = "The run is paused, and the work stays where it is."
+    if waiting is None:
+        return {
+            "id": number,
+            "kind": "stopped",
+            "happened": f"The step `{snapshot.next[0]}` failed: {error}",
+            "changes": changes,
+            "actions": [choice("retry", "Retry", "Runs the step again."), abandon],
+            "note": False,
+        }
+    return {
+        "id": number,
+        "kind": "blocked",
+        "happened": f"The worker is blocked: {waiting.get('reason', '')}",
+        "changes": changes,
+        "actions": [
+            choice(
+                "continue", "Continue", "The worker goes on, and reads your answer."
+            ),
+            abandon,
+        ],
+        "note": True,
+    }
 
 
 class Board:
@@ -173,12 +145,7 @@ class Board:
             if pause is None or reply.pause != pause["id"]:
                 raise Refused(HTTPStatus.CONFLICT, "That question is not open.")
             try:
-                work = self.runs.answer(
-                    self.ticket,
-                    reply.action,
-                    accept=reply.accept,
-                    reject=reply.reject,
-                )
+                work = self.runs.answer(self.ticket, reply.action, reply.note)
             except FactoryError as error:
                 raise Refused(HTTPStatus.BAD_REQUEST, str(error)) from error
             self.pause, self.status = None, "running"

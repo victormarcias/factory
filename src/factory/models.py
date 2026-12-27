@@ -1,7 +1,6 @@
 """What each role must return. The schemas are sent to the coding agent."""
 
 import operator
-import re
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -53,6 +52,11 @@ class Spec(Strict):
 
 class WorkerReport(Strict):
     summary: str
+    blocked: str = Field(
+        default="",
+        description="What stops the work and only the user can solve. "
+        "Empty when nothing does",
+    )
 
 
 class CriterionResult(Strict):
@@ -68,6 +72,12 @@ class Review(Strict):
         description="A test was removed, skipped or loosened to make it pass"
     )
     problems: list[str] = Field(description="Bugs that block the approval")
+    effort: Literal["low", "high"] = Field(
+        description="How hard the automatic reviewer has to think"
+    )
+    effort_reason: str = Field(
+        min_length=1, description="Why that effort, in one sentence"
+    )
 
 
 class Score(Strict):
@@ -76,18 +86,14 @@ class Score(Strict):
     changes_spec: bool = Field(
         description="Fixing the finding changes the approved spec"
     )
+    reason: str = Field(
+        min_length=1,
+        description="Why it gets that score, in English, in three sentences at most",
+    )
 
 
 class Scores(Strict):
     scores: list[Score] = Field(description="One score per finding")
-
-
-# The security row of the review, the label of a suggestion and the title of
-# a finding posted on its line
-SECURITY = re.compile(
-    r"^Security concerns:|\[security\b|^\*\*[^*\n]*security[^*\n]*\*\*",
-    re.MULTILINE | re.IGNORECASE,
-)
 
 
 class Finding(Strict):
@@ -95,15 +101,12 @@ class Finding(Strict):
 
     id: int
     text: str
-    # Empty until the analyst scores it
+    # Empty until the reviewer scores it
     score: int | None = None
     changes_spec: bool = False
-    # Whether the worker fixes it. Empty until that is decided.
+    reason: str = ""
+    # Whether the worker fixes it. Empty until it has a score.
     accepted: bool | None = None
-
-    @property
-    def about_security(self) -> bool:
-        return SECURITY.search(self.text) is not None
 
 
 class State(Strict):
@@ -124,13 +127,16 @@ class State(Strict):
     tree: str = ""
     # Why the last round was rejected. Empty means it passed.
     feedback: str = ""
+    # What stops the worker. Empty while it can go on.
+    blocked: str = ""
+    # Effort of the PR Agent review, and why the reviewer chose it
+    effort: str = ""
+    effort_reason: str = ""
     decision: str = ""
     outcome: str = ""
     pr_url: str = ""
     # Last commit pushed to a pull request that gets a review
     head: str = ""
-    # Fixes of the review already pushed
-    fixes: int = 0
     findings: list[Finding] = Field(default_factory=list[Finding])
     # API list price of every agent call, added up
     cost_usd: Annotated[float, operator.add] = 0.0

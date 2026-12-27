@@ -63,11 +63,11 @@
   <text class="t" x="346" y="260">Checks</text>
   <text class="s" x="346" y="283">run the spec's commands</text>
   <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="260">Tester</text>
+  <text class="t" x="646" y="260">Reviewer</text>
   <text class="s" x="646" y="283">compares diff and criteria</text>
   <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="260">Pull request</text>
-  <text class="s" x="946" y="283">holds the approved change</text>
+  <text class="s" x="946" y="283">carries the review effort</text>
 
   <!-- Main path -->
   <path class="a" d="M270 105H330" marker-end="url(#ar)"/>
@@ -88,25 +88,21 @@
   <!-- Review -->
   <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="460">PR Agent</text>
-  <text class="s" x="946" y="483">each push, 10 min wait</text>
+  <text class="s" x="946" y="483">one review, 15 min wait</text>
   <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="460">Analyst</text>
+  <text class="t" x="646" y="460">Reviewer</text>
   <text class="s" x="646" y="483">scores each finding</text>
-  <rect class="box client" x="330" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="346" y="460">User</text>
-  <text class="s" x="346" y="483">decides on the dashboard</text>
+  <rect class="box client" x="30" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="460">Ready for Approval</text>
+  <text class="s" x="46" y="483">the user merges the PR</text>
   <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
   <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
-  <path class="a" d="M630 465H570" marker-end="url(#ar)"/>
+  <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="420" y="376">7 or more</text>
-  <path class="a" d="M330 465H60V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="195" y="456">accepted</text>
-  <text class="s mid" x="600" y="522">5, 6, security or spec change: the user</text>
-  <text class="s mid" x="870" y="522">below 5: noted</text>
+  <text class="s mid" x="420" y="376">5 or more: fixed once</text>
 
-  <text class="s" x="30" y="522">Dashboard: 127.0.0.1:8001, every step</text>
-  <text class="s" x="30" y="549">Abandon: an open pull request stays open</text>
+  <text class="s" x="30" y="528">Blocked worker: asks on 127.0.0.1:8001</text>
+  <text class="s" x="30" y="551">Below 5, or a spec change: noted on the PR</text>
 
   <!-- Legend -->
   <rect class="in" x="850" y="538" width="12" height="12" rx="3"/>

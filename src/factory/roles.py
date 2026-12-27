@@ -49,7 +49,7 @@ class Roles:
             repo=home,
         )
 
-    def analyst_scores(self, state: State, note: str) -> Answer[Scores]:
+    def reviewer_scores(self, state: State, note: str) -> Answer[Scores]:
         repo, folder = Path(state.repo), state.folder
         return self.agent(
             prompts.scores_prompt(
@@ -59,7 +59,7 @@ class Roles:
                 note,
             ),
             Scores,
-            model=self.settings.models.analyst,
+            model=self.settings.models.reviewer,
             folder=folder,
             repo=repo,
         )
@@ -81,12 +81,12 @@ class Roles:
             commands=spec.commands,
         )
 
-    def tester(self, state: State, diff: str) -> Answer[Review]:
+    def reviewer(self, state: State, diff: str) -> Answer[Review]:
         repo, folder = Path(state.repo), state.folder
         return self.agent(
-            prompts.tester_prompt(state.current_spec, self.rules(repo, folder), diff),
+            prompts.reviewer_prompt(state.current_spec, self.rules(repo, folder), diff),
             Review,
-            model=self.settings.models.tester,
+            model=self.settings.models.reviewer,
             folder=folder,
             repo=repo,
         )

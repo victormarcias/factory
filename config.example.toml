@@ -18,4 +18,4 @@ command_timeout_minutes = 15
 [models]
 analyst = "opus"
 worker = "sonnet"
-tester = "opus"
+reviewer = "opus"

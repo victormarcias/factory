@@ -37,7 +37,7 @@ def test_approved_change_becomes_a_pull_request(
     assert "--base=main --head=feature/dev-1 --title=🤖 Add the note" in log
 
 
-def test_failed_command_goes_back_to_the_worker_without_the_tester(
+def test_failed_command_goes_back_to_the_worker_without_the_reviewer(
     make_runs: MakeRuns,
 ) -> None:
     agent = FakeAgent(texts=["bad", "ok"])
@@ -45,7 +45,7 @@ def test_failed_command_goes_back_to_the_worker_without_the_tester(
     start(runs)
     result = runs.resume("DEV-1", "approve")
     assert result["rounds"] == 2
-    assert agent.count("tester") == 1
+    assert agent.count("reviewer") == 1
     assert "`grep -q ok note.txt` failed" in agent.calls[2][1]
 
 
@@ -64,6 +64,39 @@ def test_rejected_review_goes_back_to_the_worker(
     start(runs)
     assert runs.resume("DEV-1", "approve")["rounds"] == 2
     assert reason in agent.calls[3][1]
+
+
+def test_a_blocked_worker_asks_the_user_without_spending_a_round(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    agent = FakeAgent(texts=["half", "ok"], blocks=["No permission to edit x"])
+    runs = make_runs(agent, max_rounds=1)
+    start(runs)
+    paused = runs.resume("DEV-1", "approve")
+    assert paused["waiting_for"] == "worker"
+    assert paused["reason"] == "No permission to edit x"
+    assert paused["actions"] == ["continue", "abandon"]
+    assert paused["rounds"] == 0
+    assert agent.count("reviewer") == 0
+    assert git(root / "app", "branch", "--show-current") == "feature/dev-1"
+
+    result = runs.resume("DEV-1", "continue", "Leave x out")
+    assert result["status"] == "delivered"
+    assert result["rounds"] == 1
+    prompt = agent.calls[2][1]
+    assert "The worker was blocked: No permission to edit x" in prompt
+    assert "The user answered: Leave x out" in prompt
+
+
+def test_a_blocked_round_keeps_why_it_started(make_runs: MakeRuns) -> None:
+    agent = FakeAgent(texts=["bad", "half", "ok"], blocks=["", "No permission"])
+    runs = make_runs(agent)
+    start(runs)
+    runs.resume("DEV-1", "approve")
+    assert runs.resume("DEV-1", "continue")["rounds"] == 2
+    prompt = agent.calls[3][1]
+    assert "`grep -q ok note.txt` failed" in prompt
+    assert "The user answered: It is solved. Go on." in prompt
 
 
 def test_the_limit_ends_the_run_with_a_draft_pull_request(

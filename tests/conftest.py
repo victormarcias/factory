@@ -47,13 +47,24 @@ def make_review(
     *, met: bool = True, weakened: bool = False, criteria: int = 1
 ) -> Review:
     result = CriterionResult(met=met, evidence="note.txt:1")
-    return Review(results=[result] * criteria, tests_weakened=weakened, problems=[])
+    return Review(
+        results=[result] * criteria,
+        tests_weakened=weakened,
+        problems=[],
+        effort="high",
+        effort_reason="It is delicate.",
+    )
 
 
 def make_scores(*values: int, changes_spec: bool = False) -> Scores:
     return Scores(
         scores=[
-            Score(id=number, score=value, changes_spec=changes_spec)
+            Score(
+                id=number,
+                score=value,
+                changes_spec=changes_spec,
+                reason=f"Reason {number}",
+            )
             for number, value in enumerate(values, 1)
         ]
     )
@@ -188,6 +199,8 @@ class FakeAgent:
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     scores: list[Scores] = field(default_factory=list[Scores])
+    # What blocks each round of the worker, while there are any left
+    blocks: list[str] = field(default_factory=list[str])
     # The schema and the commands of each call
     permissions: list[tuple[str, list[str] | None]] = field(
         default_factory=list[tuple[str, list[str] | None]]
@@ -219,7 +232,8 @@ class FakeAgent:
                 (folder / "note.txt").write_text(self.texts.pop(0))
             for name, text in self.files.items():
                 (folder / name).write_text(text)
-            value = WorkerReport(summary="done")
+            blocked = self.blocks.pop(0) if self.blocks else ""
+            value = WorkerReport(summary="done", blocked=blocked)
         else:
             value = self.reviews.pop(0)
         return Answer(schema.model_validate(value.model_dump()), 0.5)
@@ -260,7 +274,11 @@ def make_runs(root: Path) -> Callable[..., Runs]:
             prototypes_repo="lab",
             prototypes_dir="prototypes",
             max_rounds=max_rounds,
-            models=Models(analyst="analyst", worker="worker", tester="tester"),
+            models=Models(
+                analyst="analyst",
+                worker="worker",
+                reviewer="reviewer",
+            ),
         )
         clock = FakeClock()
         journal = Journal(root / "journal.sqlite")
