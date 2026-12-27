@@ -23,7 +23,9 @@ build and a reviewer can check. Read the repo first. You only read.
 - Commands run in order from `path`, without a shell: one program each, no
   pipes, no `&&`, no variables. If dependencies must be installed, that is the
   first command. Never deploy, publish or touch anything outside the repo.
-- What the ticket leaves open goes in `questions`. Do not guess.
+- What the ticket leaves open goes in `questions`. Do not guess. Each one has
+  its context and two or more options, each with its effect, all in the
+  language of the ticket.
 """
 
 PO_SCORES = """\
@@ -103,12 +105,10 @@ def po_prompt(
     has_repo: bool,
     previous: Spec | None,
     note: str,
-    locked: bool,
 ) -> str:
     return join(
         PO.format(prototypes_dir=prototypes_dir),
         "" if has_repo else "The ticket names no repo, so the mode is prototype.",
-        "Work already started: keep mode and path as they are." if locked else "",
         rules,
         section("ticket", request),
         section("previous_spec", previous.model_dump_json(indent=2))

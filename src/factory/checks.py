@@ -39,12 +39,34 @@ def run_checks(
             return failure
     # The commands may have written files of their own
     branch.stage()
-    if secrets := secret_files(branch.staged_files()):
+    if failure := secret_failure(branch.staged_files()):
+        return failure
+    return hook_failure(branch)
+
+
+def secret_failure(names: list[str]) -> str:
+    if secrets := secret_files(names):
         return f"These files may hold secrets and must go: {', '.join(secrets)}"
+    return ""
+
+
+def hook_failure(branch: RunBranch) -> str:
     hook = branch.run_commit_hook()
     if hook.code != 0:
         return describe("The commit hook", hook.output + hook.errors)
     return ""
+
+
+def draft_blocker(branch: RunBranch) -> str:
+    """Why the unfinished work cannot be committed. Empty when it can."""
+    branch.stage()
+    if not branch.changed_files():
+        return "There is no change."
+    if failure := secret_failure(branch.changed_files()) or hook_failure(branch):
+        return failure
+    # The hook may have written files of its own
+    branch.stage()
+    return secret_failure(branch.changed_files())
 
 
 def run_command(command: str, folder: Path, timeout: float) -> str:

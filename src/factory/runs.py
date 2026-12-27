@@ -1,7 +1,7 @@
 """Starts, resumes and reports runs. One run per ticket."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
@@ -12,12 +12,15 @@ from langgraph.types import Command, StateSnapshot
 
 from factory.errors import FactoryError
 from factory.git import Repo
-from factory.graph import Factory, Graph, find_repo
+from factory.graph import Factory, Graph, find_repo, spec_sections
+from factory.journal import Journal, sections, stage_of
 from factory.models import State
 
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
 RECURSION_LIMIT = 1000
+# An answer already checked against the run: it only has to be carried out
+type Work = Callable[[], None]
 
 
 class Pending(TypedDict):
@@ -51,78 +54,159 @@ class Runs:
     def snapshot(self, ticket: str) -> StateSnapshot:
         return self.graph.get_state(self.config(ticket))
 
-    def start(self, ticket: str, request: str, repo: str | None) -> dict[str, object]:
-        config, snapshot = self.config(ticket), self.snapshot(ticket)
+    @property
+    def journal(self) -> Journal:
+        return self.factory.journal
+
+    def state(self, ticket: str) -> State:
+        snapshot = self.snapshot(ticket)
+        if not snapshot.values:
+            raise FactoryError(f"{ticket} has no run.")
+        return State.model_validate(snapshot.values)
+
+    def advance(self, ticket: str, value: State | Command[str] | None) -> None:
+        """Runs the graph until it pauses or ends. A failure is a step too."""
+        try:
+            self.graph.invoke(value, self.config(ticket))
+        except Exception as error:
+            if failed := self.snapshot(ticket).next:
+                detail = sections(step=failed[0], error=str(error))
+                stage = stage_of(failed[0])
+                self.journal.add(ticket.upper(), stage, "Step failed", detail)
+                self.journal.fact(
+                    ticket.upper(), "stopped", step=failed[0], reason=str(error)
+                )
+            raise
+
+    def new_run(self, ticket: str, request: str, repo: str | None) -> Work:
+        snapshot = self.snapshot(ticket)
         if snapshot.next:
             raise FactoryError(f"{ticket} already has a run. Resume it.")
         if not request.strip():
             raise FactoryError("The ticket is empty.")
         name = repo or self.factory.settings.prototypes_repo
         Repo(find_repo(self.factory.root, name)).require_ready()
-        self.checkpointer.delete_thread(ticket.upper())
         first = State(
             ticket=ticket.upper(),
             request=request,
             requested_repo=repo,
         )
-        self.graph.invoke(first, config)
+        # The page needs the id of the run before its first step
+        self.journal.begin(first.ticket)
+
+        def work() -> None:
+            self.checkpointer.delete_thread(first.ticket)
+            self.advance(ticket, first)
+
+        return work
+
+    def answer(
+        self,
+        ticket: str,
+        action: str,
+        note: str = "",
+        accept: Sequence[int] = (),
+        reject: Sequence[int] = (),
+    ) -> Work:
+        """Checks the answer against the pause of the run, without changing it."""
+        snapshot = self.snapshot(ticket)
+        waiting = self.waiting(snapshot)
+        stopped = waiting is None and bool(snapshot.next)
+        if waiting:
+            actions = waiting["actions"]
+        elif stopped:
+            actions = ["retry", "abandon"]
+        else:
+            raise FactoryError(f"{ticket} is not waiting for an answer.")
+        if action not in actions:
+            raise FactoryError(f"{action} is not valid now. Use: {', '.join(actions)}.")
+        if action == "revise" and not note.strip():
+            raise FactoryError(f"{action} needs a note with what to change.")
+        if action == "decide" and waiting:
+            pending = sorted(f["id"] for f in waiting.get("findings", []))
+            if sorted([*accept, *reject]) != pending:
+                raise FactoryError(
+                    f"Accept or reject each of these findings once: {pending}."
+                )
+        reply = {"action": action, "note": note, "accept": list(accept)}
+
+        def work() -> None:
+            self.record_decision(ticket, action, note, accept, reject)
+            if not stopped:
+                self.advance(ticket, Command(resume=reply))
+                return
+            if action == "abandon":
+                # A stopped run leaves as if the user had abandoned the spec
+                self.graph.update_state(
+                    self.config(ticket),
+                    {"decision": "abandon"},
+                    as_node="approve_spec",
+                )
+            self.advance(ticket, None)
+
+        return work
+
+    def record_decision(
+        self,
+        ticket: str,
+        action: str,
+        note: str,
+        accept: Sequence[int],
+        reject: Sequence[int],
+    ) -> None:
+        state = self.state(ticket)
+        stage = stage_of(self.snapshot(ticket).next[0])
+        detail = sections(
+            note=note,
+            fix=", ".join(map(str, accept)),
+            leave=", ".join(map(str, reject)),
+        )
+        if action == "approve" and state.spec:
+            self.journal.add(state.ticket, stage, "Spec approved", detail)
+            self.journal.fact(
+                state.ticket,
+                "spec_approved",
+                spec=state.spec.model_dump(),
+                detail=spec_sections(state.spec, state.repo),
+            )
+            return
+        self.journal.add(state.ticket, stage, f"Decision: {action}", detail)
+        self.journal.fact(
+            state.ticket,
+            "decision",
+            action=action,
+            note=note,
+            accept=list(accept),
+            reject=list(reject),
+        )
+
+    def failed_step(self, ticket: str) -> Work:
+        snapshot = self.snapshot(ticket)
+        if not snapshot.next or self.waiting(snapshot):
+            raise FactoryError(f"{ticket} has no failed step.")
+        return self.answer(ticket, "retry")
+
+    def start(self, ticket: str, request: str, repo: str | None) -> dict[str, object]:
+        self.new_run(ticket, request, repo)()
         return self.report(ticket)
 
     def resume(
         self,
         ticket: str,
         action: str,
-        note: str,
-        rounds: int,
+        note: str = "",
         accept: Sequence[int] = (),
         reject: Sequence[int] = (),
     ) -> dict[str, object]:
-        config, snapshot = self.config(ticket), self.snapshot(ticket)
-        if action == "abandon" and snapshot.next and not snapshot.interrupts:
-            # A stopped run leaves as if the user had abandoned the spec
-            self.graph.update_state(
-                config, {"decision": "abandon"}, as_node="approve_spec"
-            )
-            self.graph.invoke(None, config)
-            return self.report(ticket)
-        waiting = self.waiting(snapshot)
-        if waiting is None:
-            raise FactoryError(f"{ticket} is not waiting for an answer.")
-        if action not in waiting["actions"]:
-            raise FactoryError(
-                f"{action} is not valid now. Use: {', '.join(waiting['actions'])}."
-            )
-        if action in {"revise", "respec"} and not note.strip():
-            raise FactoryError(f"{action} needs a note with what to change.")
-        if rounds < 1:
-            raise FactoryError("The number of rounds must be positive.")
-        if action == "decide":
-            pending = sorted(f["id"] for f in waiting.get("findings", []))
-            if sorted([*accept, *reject]) != pending:
-                raise FactoryError(
-                    f"Accept or reject each of these findings once: {pending}."
-                )
-        answer = {
-            "action": action,
-            "note": note,
-            "rounds": rounds,
-            "accept": list(accept),
-        }
-        self.graph.invoke(Command(resume=answer), config)
+        self.answer(ticket, action, note, accept, reject)()
         return self.report(ticket)
 
     def retry(self, ticket: str) -> dict[str, object]:
-        snapshot = self.snapshot(ticket)
-        if not snapshot.next or self.waiting(snapshot):
-            raise FactoryError(f"{ticket} has no failed step.")
-        self.graph.invoke(None, self.config(ticket))
+        self.failed_step(ticket)()
         return self.report(ticket)
 
     def report(self, ticket: str) -> dict[str, object]:
-        snapshot = self.snapshot(ticket)
-        if not snapshot.values:
-            raise FactoryError(f"{ticket} has no run.")
-        state = State.model_validate(snapshot.values)
+        snapshot, state = self.snapshot(ticket), self.state(ticket)
         report: dict[str, object] = {
             "ticket": state.ticket,
             "rounds": state.rounds,
@@ -132,6 +216,8 @@ class Runs:
             return {**report, "status": "waiting", **waiting}
         if snapshot.next:
             return {**report, "status": "stopped", "step": snapshot.next[0]}
+        if state.outcome == "unresolved":
+            report["reason"] = state.feedback
         return {
             **report,
             "status": state.outcome,

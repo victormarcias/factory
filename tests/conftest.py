@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from factory.agent import Answer
 from factory.graph import Factory
+from factory.journal import Journal
 from factory.models import (
     CriterionResult,
     Review,
@@ -187,6 +188,9 @@ class FakeAgent:
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     scores: list[Scores] = field(default_factory=list[Scores])
+    # Whether the worker writes the note, and the other files it writes
+    writes: bool = True
+    files: dict[str, str] = field(default_factory=dict[str, str])
 
     def __call__[T: BaseModel](
         self,
@@ -205,7 +209,10 @@ class FakeAgent:
         elif model == "po":
             value = self.specs.pop(0)
         elif model == "worker":
-            (folder / "note.txt").write_text(self.texts.pop(0))
+            if self.writes:
+                (folder / "note.txt").write_text(self.texts.pop(0))
+            for name, text in self.files.items():
+                (folder / name).write_text(text)
             value = WorkerReport(summary="done")
         else:
             value = self.reviews.pop(0)
@@ -250,7 +257,8 @@ def make_runs(root: Path) -> Callable[..., Runs]:
             models=Models(po="po", worker="worker", qa="qa"),
         )
         clock = FakeClock()
-        factory = Factory(settings, root, agent, clock.sleep, clock.time)
+        journal = Journal(root / "journal.sqlite")
+        factory = Factory(settings, root, agent, journal, clock.sleep, clock.time)
         return Runs(factory, InMemorySaver())
 
     return make

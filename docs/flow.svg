@@ -48,7 +48,12 @@
   <text class="s" x="346" y="123">writes the spec</text>
   <rect class="box client" x="630" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="100">User</text>
-  <text class="s" x="646" y="123">reviews the spec</text>
+  <text class="s" x="646" y="123">answers on the dashboard</text>
+  <rect class="box out" x="930" y="70" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="100">Unresolved</text>
+  <text class="s" x="946" y="123">draft or unchanged PR</text>
+  <path class="a" d="M830 230V210H1050V140" marker-end="url(#ar)"/>
+  <text class="s mid" x="950" y="202">5 rejected rounds</text>
 
   <!-- Build -->
   <rect class="box logic" x="30" y="230" width="240" height="70" rx="10"/>
@@ -89,7 +94,7 @@
   <text class="s" x="646" y="483">scores each finding</text>
   <rect class="box client" x="330" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="460">User</text>
-  <text class="s" x="346" y="483">accepts or rejects</text>
+  <text class="s" x="346" y="483">decides on the dashboard</text>
   <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
   <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
   <path class="a" d="M630 465H570" marker-end="url(#ar)"/>
@@ -100,6 +105,7 @@
   <text class="s mid" x="600" y="522">5, 6, security or spec change: the user</text>
   <text class="s mid" x="870" y="522">below 5: noted</text>
 
+  <text class="s" x="30" y="522">Dashboard: 127.0.0.1:8001, every step</text>
   <text class="s" x="30" y="549">Abandon: an open pull request stays open</text>
 
   <!-- Legend -->

@@ -81,7 +81,9 @@ class Repo:
         )
         return bool(names.output.strip())
 
-    def open_pull_request(self, base: str, branch: str, title: str, body: str) -> str:
+    def open_pull_request(
+        self, base: str, branch: str, title: str, body: str, *, draft: bool = False
+    ) -> str:
         found = self.gh(
             "pr", "list", "--head", branch, "--state", "open", "--json", "url"
         )
@@ -95,6 +97,7 @@ class Repo:
             f"--head={branch}",
             f"--title={title}",
             f"--body={body}",
+            *(["--draft"] if draft else []),
         )
         return created.splitlines()[-1]
 
@@ -151,6 +154,10 @@ class RunBranch:
                 f"not on {self.branch}."
             )
 
+    @property
+    def remote_base(self) -> str:
+        return f"origin/{self.base}"
+
     def stage(self) -> None:
         self.verify()
         self.repo.git("add", "--all")
@@ -169,8 +176,44 @@ class RunBranch:
             "--no-ext-diff",
             "--no-color",
             "--merge-base",
-            f"origin/{self.base}",
+            self.remote_base,
         ).output
+
+    def changed_files(self) -> list[str]:
+        """The files of the whole change against the base."""
+        self.verify()
+        output = self.repo.git(
+            "diff", "--cached", "--name-only", "-z", "--merge-base", self.remote_base
+        ).output
+        return [name for name in output.split("\0") if name]
+
+    def snapshot(self) -> str:
+        """Stages the working tree and returns the id of its tree."""
+        self.stage()
+        return self.repo.git("write-tree").output.strip()
+
+    def changes(self, before: str, after: str) -> tuple[list[str], str]:
+        """The files and the diff between two snapshots, without any secret."""
+        self.verify()
+        output = self.repo.git(
+            "diff", "--name-only", "--no-renames", "-z", before, after
+        ).output
+        files = [name for name in output.split("\0") if name]
+        secrets = secret_files(files)
+        shown = [f":(literal){name}" for name in files if name not in secrets]
+        if not shown:
+            return files, ""
+        diff = self.repo.git(
+            "diff",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-color",
+            before,
+            after,
+            "--",
+            *shown,
+        ).output
+        return files, diff
 
     def run_commit_hook(self) -> Result:
         self.verify()
@@ -190,11 +233,13 @@ class RunBranch:
         refspec = f"refs/heads/{self.branch}:refs/heads/{self.branch}"
         self.repo.git("push", "origin", refspec)
 
-    def deliver(self, title: str, body: str) -> str:
+    def deliver(self, title: str, body: str, *, draft: bool = False) -> str:
         """Commits, pushes and opens the pull request."""
         self.commit(title)
         self.push()
-        return self.repo.open_pull_request(self.base, self.branch, f"🤖 {title}", body)
+        return self.repo.open_pull_request(
+            self.base, self.branch, f"🤖 {title}", body, draft=draft
+        )
 
     def head(self) -> str:
         self.verify()

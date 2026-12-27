@@ -1,0 +1,129 @@
+"""The history of each run, and the facts that the program prints."""
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable, Generator, Mapping
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, TypedDict, cast
+from uuid import uuid4
+
+type Stage = Literal["Spec", "Worker", "Checks", "QA", "PR"]
+
+STAGES: dict[str, Stage] = {
+    "po": "Spec",
+    "approve_spec": "Spec",
+    "prepare": "Worker",
+    "worker": "Worker",
+    "check": "Checks",
+    "qa": "QA",
+}
+
+
+def stage_of(node: str) -> Stage:
+    """Every node after QA belongs to the pull request."""
+    return STAGES.get(node, "PR")
+
+
+class Section(TypedDict):
+    label: str
+    text: str
+
+
+class Step(TypedDict):
+    id: int
+    time: float
+    stage: Stage
+    title: str
+    detail: list[Section]
+    # The pull request, on the steps that know it
+    url: str
+
+
+def sections(**texts: str) -> list[Section]:
+    """One section for each text that is not empty, labelled after its name."""
+    return [
+        {"label": name.replace("_", " ").capitalize(), "text": text}
+        for name, text in texts.items()
+        if text.strip()
+    ]
+
+
+def print_fact(fact: Mapping[str, object]) -> None:
+    print(json.dumps(fact, ensure_ascii=False), flush=True)
+
+
+@dataclass(frozen=True)
+class Journal:
+    """A table of steps. Each call has its own connection, so any thread works."""
+
+    path: Path
+    emit: Callable[[Mapping[str, object]], None] = print_fact
+
+    @contextmanager
+    def database(self) -> Generator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS steps "
+                "(id INTEGER PRIMARY KEY AUTOINCREMENT, ticket TEXT, step TEXT)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS runs (ticket TEXT PRIMARY KEY, id TEXT)"
+            )
+            yield connection
+
+    def add(
+        self,
+        ticket: str,
+        stage: Stage,
+        title: str,
+        detail: list[Section] | None = None,
+        url: str = "",
+    ) -> None:
+        step = {
+            "time": time.time(),
+            "stage": stage,
+            "title": title,
+            "detail": detail or [],
+            "url": url,
+        }
+        with self.database() as database:
+            database.execute(
+                "INSERT INTO steps (ticket, step) VALUES (?, ?)",
+                (ticket, json.dumps(step, ensure_ascii=False)),
+            )
+
+    def fact(self, ticket: str, name: str, **values: object) -> None:
+        self.emit({"fact": name, "ticket": ticket, **values})
+
+    def steps(self, ticket: str) -> list[Step]:
+        with self.database() as database:
+            rows = cast(
+                list[tuple[int, str]],
+                database.execute(
+                    "SELECT id, step FROM steps WHERE ticket = ? ORDER BY id",
+                    (ticket,),
+                ).fetchall(),
+            )
+        return [cast(Step, {**json.loads(step), "id": number}) for number, step in rows]
+
+    def begin(self, ticket: str) -> None:
+        """Empties the history of the ticket and gives its new run an id."""
+        with self.database() as database:
+            database.execute("DELETE FROM steps WHERE ticket = ?", (ticket,))
+            database.execute(
+                "INSERT OR REPLACE INTO runs (ticket, id) VALUES (?, ?)",
+                (ticket, uuid4().hex),
+            )
+
+    def run_id(self, ticket: str) -> str:
+        with self.database() as database:
+            row = cast(
+                tuple[str] | None,
+                database.execute(
+                    "SELECT id FROM runs WHERE ticket = ?", (ticket,)
+                ).fetchone(),
+            )
+        return row[0] if row else ""
