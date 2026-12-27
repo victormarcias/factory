@@ -16,6 +16,8 @@ USES_PR_AGENT = re.compile(
 GUIDE = "## PR Reviewer Guide"
 SUGGESTIONS = "## PR Code Suggestions"
 INLINE = "**Suggestion:**"
+# A finding of the main review that PR Agent posts on its line
+KEY_ISSUE = "<!-- pr-agent-key-issue-location:"
 
 FENCE = re.compile(
     r"^[ \t]*(`{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL
@@ -102,7 +104,7 @@ def read_findings(
         f"{comment.get('path')}:{comment.get('original_line')}\n{comment['body']}"
         for comment in inline
         if comment["user"]["type"] == "Bot"
-        and comment["body"].startswith(INLINE)
+        and (comment["body"].startswith(INLINE) or KEY_ISSUE in comment["body"])
         and comment.get("original_commit_id") == head
     ]
     return findings

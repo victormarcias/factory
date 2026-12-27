@@ -187,9 +187,11 @@ def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
         comment("Bot", "**Suggestion:** Old", "old"),
         comment("Bot", "Unrelated"),
         comment("Bot", "**Suggestion:** Current"),
+        comment("Bot", "Leak\n<!-- pr-agent-key-issue-location: 1 -->"),
     ]
     assert read_findings(comments, inline, "new", since) == [
-        "note.txt:1\n**Suggestion:** Current"
+        "note.txt:1\n**Suggestion:** Current",
+        "note.txt:1\nLeak\n<!-- pr-agent-key-issue-location: 1 -->",
     ]
     assert read_findings([comment("User", guide())], [], "new", since) is None
 

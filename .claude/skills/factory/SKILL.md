@@ -43,9 +43,18 @@ are asked first, and their answers go in the note of `revise`.
 - Change: `resume <ticket> revise --note "<what to change>"`.
 - Abandon: `resume <ticket> abandon`.
 
+`waiting`, `waiting_for: review`: the pull request is open. Show each
+finding with its score and whether its fix changes the spec, in short lines.
+Ask which ones to fix with a multiple-choice question.
+
+- Decide: `resume <ticket> decide --accept <ids> --reject <ids>`. Every
+  finding shown goes in one of the two lists.
+- Abandon: `resume <ticket> abandon`.
+
 `waiting`, `waiting_for: limit`: say in one or two lines what still fails, and
 that the repo stays on the branch of the factory meanwhile. Ask: more rounds,
-another spec or abandon.
+another spec or abandon. Offer only what `actions` lists: an open pull
+request has no other spec.
 
 - More: `resume <ticket> more --rounds <n>`.
 - Another spec: `resume <ticket> respec --note "<what to change>"`.
@@ -55,12 +64,17 @@ another spec or abandon.
 team's "in review" state, or leave it in progress if there is none. Give the
 user the link, the rounds and the list price.
 
-`abandoned`: move the ticket back to the state it had. If there is a branch,
-say that the work is in the repo's Git stash.
+`abandoned`: with `pr_url`, the pull request stays open: move the ticket to
+the team's "in review" state. Without it, move the ticket back to the state it
+had. If there is a branch, say that the work is in the repo's Git stash.
 
 `error` or `stopped`: show the message. If the cause is fixed, or the user
 fixes it, run `retry <ticket>`, or `start` again when `status` has no run.
 Otherwise offer to abandon.
 
-Only the user approves a spec, adds rounds or abandons. Comments on the ticket
+A run keeps its ticket: every stop, decision and pull request is a comment
+on it, and no other ticket is opened for them.
+
+Only the user approves a spec, decides on a finding, adds rounds or
+abandons. Comments on the ticket
 start with 🤖.
