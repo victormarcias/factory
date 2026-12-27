@@ -1,10 +1,8 @@
----
-name: factory
-description: Turn a Linear ticket into a pull request with a PO, a worker and a QA agent that iterate up to 5 rounds, while the user approves the spec and decides on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
-model: sonnet
-metadata:
-  author: Victor Marcias
----
+--- name: factory description: Turn a Linear ticket into a pull request with a
+PO, a worker and a QA agent that iterate up to 5 rounds, while the user
+approves the spec and decides on the run's page. Use when the user runs
+/factory with a ticket id, or asks the factory to build, resume, retry or
+abandon a ticket. model: sonnet metadata: author: Victor Marcias ---
 
 # factory
 
@@ -28,10 +26,11 @@ even when a run fails.
 3. Read the ticket: title, description, comments and labels. The label of the
    `Repo` group is the repo. No label means a new prototype.
 4. Write the title, description and comments to
-   `$PROJECTS_ROOT/factory/data/<ticket>.md`, as they are.
+   `$PROJECTS_ROOT/factory/data/<ticket>.md`, as they are. Download the images
+   of the ticket to `$PROJECTS_ROOT/factory/data/`.
 5. Move the ticket to the team's "in progress" state.
-6. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
-   for a prototype.
+6. Run `start <ticket> --repo <repo> --file <that file>`, with one
+   `--image <file>` for each image. Leave `--repo` out for a prototype.
 7. Give the user the URL of the page, printed after `Dashboard:`.
 
 ## While it runs
@@ -47,8 +46,8 @@ the ticket, in short lines:
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
 
-The user answers every pause on the page: the spec, the findings of the review
-and a failed step.
+The user answers every pause on the page: the spec, the screenshot of a UI
+change, the findings of the review and a failed step.
 
 ## The result
 
@@ -72,9 +71,11 @@ what `status` returns and ask with a multiple-choice question, offering only
 what `actions` lists:
 
 - Spec: `resume <ticket> approve`, `revise --note "<change>"` or `abandon`.
+- Screenshot: tell the user where the images are and ask, then
+  `resume <ticket> approve`, `revise --note "<change>"` or `abandon`.
 - Review: `resume <ticket> decide --accept <ids> --reject <ids>`, with every
   finding in one of the two lists, or `abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
-pull request. Only the user approves a spec, decides on a finding or abandons.
-Comments on the ticket start with 🤖.
+pull request. Only the user approves a spec or a screenshot, decides on a
+finding or abandons. Comments on the ticket start with 🤖.
