@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a pull request with a PO, a worker and a QA agent that iterate up to 5 rounds, while the user approves the spec in the chat and decides the rest on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+description: Turn a Linear ticket into a pull request with an analyst, a worker and a tester agent that iterate up to 5 rounds, while the user approves the spec in the chat and decides the rest on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -42,8 +42,8 @@ user, even when a run fails.
 1. Show the spec of the result in the chat: summary, criteria, mode, path and
    commands.
 2. Ask its open questions as multiple-choice questions, with their options.
-3. Discuss it with the user. Keep the changes, and call the PO only when the
-   user has no more of them.
+3. Discuss it with the user. Keep the changes, and call the analyst only when
+   the user has no more of them.
 4. With changes, run `revise --note "<every change>"` once, with each question
    next to its answer, and show the new spec.
 5. Without changes, ask with a multiple-choice question: `approve` or
