@@ -4,13 +4,13 @@ Turns a ticket into a pull request with three agents.
 
 ![Flow from the ticket to the reviewed pull request](docs/flow.svg)
 
-1. The PO reads the ticket and the repo, and writes a spec: acceptance
+1. The analyst reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
 2. The user approves the spec in the chat, asks for changes or abandons it.
 3. The worker builds it on a `feature/<ticket>` branch.
 4. The checks run the commands of the spec and the commit hook. A failure goes
-   back to the worker without calling QA.
-5. QA compares the diff with each criterion, and rejects weakened tests.
+   back to the worker without calling the tester.
+5. The tester compares the diff with each criterion, and rejects weakened tests.
 6. An approved change is committed, pushed and opened as a pull request.
 
 Abandoned work goes to a Git stash.
@@ -21,9 +21,9 @@ From the approval of the spec until the run ends, the program serves a page on
 `http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
 busy port stops the approval before anything starts.
 
-- The stages Spec, Worker, Checks, QA and PR filter the steps. Each step has its
-  time and opens to show its detail: the spec, the files that a round touched,
-  why the round started and what changed in it.
+- The stages Spec, Worker, Checks, Tester and PR filter the steps. Each step
+  has its time and opens to show its detail: the spec, the files that a round
+  touched, why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
 - The later pauses are answered with buttons: the findings of the review and a
   failed step, which can be retried or abandoned. Each question shows what
@@ -51,8 +51,8 @@ In a repo where a workflow of `.github/workflows/` uses `pr-agent`, the run
 waits up to 10 minutes for the review of each pushed commit. A review that fails
 or does not arrive stops the run, and `retry` waits again.
 
-The PO scores each finding of the review from 1 to 10. A security finding goes
-to the user at any score:
+The analyst scores each finding of the review from 1 to 10. A security finding
+goes to the user at any score:
 
 | Finding                  | What happens                |
 | ------------------------ | --------------------------- |
@@ -64,8 +64,8 @@ to the user at any score:
 
 - A rejected finding is noted on the pull request. An accepted spec change is
   added to the criteria.
-- A fix passes the checks and QA, and is pushed to the same pull request. Its
-  rounds count from zero.
+- A fix passes the checks and the tester, and is pushed to the same pull
+  request. Its rounds count from zero.
 - A pull request gets 2 fixes at most. The findings of the next review are noted
   on it as pending.
 - Abandoning leaves the pull request open and stashes the unfinished fix.

@@ -188,6 +188,10 @@ class FakeAgent:
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     scores: list[Scores] = field(default_factory=list[Scores])
+    # The schema and the commands of each call
+    permissions: list[tuple[str, list[str] | None]] = field(
+        default_factory=list[tuple[str, list[str] | None]]
+    )
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
@@ -203,10 +207,12 @@ class FakeAgent:
         commands: Sequence[str] | None = None,
     ) -> Answer[T]:
         self.calls.append((model, prompt))
+        granted = None if commands is None else list(commands)
+        self.permissions.append((schema.__name__, granted))
         value: BaseModel
         if schema is Scores:
             value = self.scores.pop(0)
-        elif model == "po":
+        elif model == "analyst":
             value = self.specs.pop(0)
         elif model == "worker":
             if self.writes:
@@ -254,7 +260,7 @@ def make_runs(root: Path) -> Callable[..., Runs]:
             prototypes_repo="lab",
             prototypes_dir="prototypes",
             max_rounds=max_rounds,
-            models=Models(po="po", worker="worker", qa="qa"),
+            models=Models(analyst="analyst", worker="worker", tester="tester"),
         )
         clock = FakeClock()
         journal = Journal(root / "journal.sqlite")

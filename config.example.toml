@@ -16,6 +16,6 @@ command_timeout_minutes = 15
 
 # Model names or aliases that the coding agent CLI accepts
 [models]
-po = "opus"
+analyst = "opus"
 worker = "sonnet"
-qa = "opus"
+tester = "opus"

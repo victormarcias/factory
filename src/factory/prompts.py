@@ -7,8 +7,8 @@ from factory.models import Spec
 
 DIFF_LIMIT = 200_000
 
-PO = """\
-You are the product owner. Turn the ticket into a spec that a developer can
+ANALYST = """\
+You are the analyst. Turn the ticket into a spec that a developer can
 build and a reviewer can check. Read the repo first. You only read.
 
 - Criteria: few, concrete and verifiable from the code or a test. Cover what
@@ -28,8 +28,8 @@ build and a reviewer can check. Read the repo first. You only read.
   language of the ticket.
 """
 
-PO_SCORES = """\
-You are the product owner. An automatic reviewer left findings on the pull
+ANALYST_SCORES = """\
+You are the analyst. An automatic reviewer left findings on the pull
 request that builds the spec. Score each one. Read the repo first. You only
 read.
 
@@ -50,8 +50,8 @@ You are the developer. Build the spec in this repo.
 - Git is not available: leave the changes in the working tree.
 """
 
-QA = """\
-You are the reviewer. The commands of the spec already passed. Decide whether
+TESTER = """\
+You are the tester. The commands of the spec already passed. Decide whether
 the change meets each criterion. You only read.
 
 - Judge the code, not the intentions. Quote the file and line as evidence.
@@ -62,7 +62,7 @@ the change meets each criterion. You only read.
   spec asking for it, or when a new test cannot fail.
 """
 
-QA_PROTOTYPE = """\
+TESTER_PROTOTYPE = """\
 - This is a prototype: do not ask for more tests, structure or edge cases than
   the criteria do.
 """
@@ -97,7 +97,7 @@ def spec_text(spec: Spec) -> str:
     return section("spec", spec.model_dump_json(indent=2))
 
 
-def po_prompt(
+def analyst_prompt(
     request: str,
     prototypes_dir: str,
     rules: str,
@@ -107,7 +107,7 @@ def po_prompt(
     note: str,
 ) -> str:
     return join(
-        PO.format(prototypes_dir=prototypes_dir),
+        ANALYST.format(prototypes_dir=prototypes_dir),
         "" if has_repo else "The ticket names no repo, so the mode is prototype.",
         rules,
         section("ticket", request),
@@ -123,7 +123,7 @@ def scores_prompt(spec: Spec, rules: str, findings: list[str], note: str) -> str
         f"<finding id={number}>\n{text}\n</finding>"
         for number, text in enumerate(findings, 1)
     ]
-    return join(PO_SCORES, rules, spec_text(spec), *numbered, note)
+    return join(ANALYST_SCORES, rules, spec_text(spec), *numbered, note)
 
 
 def worker_prompt(
@@ -145,10 +145,10 @@ def worker_prompt(
     )
 
 
-def qa_prompt(spec: Spec, rules: str, diff: str) -> str:
+def tester_prompt(spec: Spec, rules: str, diff: str) -> str:
     cut = len(diff) > DIFF_LIMIT
     return join(
-        QA + (QA_PROTOTYPE if spec.mode == "prototype" else ""),
+        TESTER + (TESTER_PROTOTYPE if spec.mode == "prototype" else ""),
         rules,
         spec_text(spec),
         section("diff", diff[:DIFF_LIMIT]),

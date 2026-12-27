@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 class Models(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    po: str
+    analyst: str
     worker: str
-    qa: str
+    tester: str
 
 
 class Settings(BaseModel):
@@ -38,6 +38,13 @@ def projects_root() -> Path:
     if not value:
         raise FactoryError("Set PROJECTS_ROOT to the folder that holds the repos.")
     return Path(value).resolve()
+
+
+def find_repo(root: Path, name: str) -> Path:
+    path = root / name
+    if Path(name).name != name or not (path / ".git").exists():
+        raise FactoryError(f"There is no repo named {name} in {root}.")
+    return path
 
 
 def load_settings(path: Path = ROOT / "config.toml") -> Settings:
