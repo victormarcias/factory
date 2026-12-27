@@ -37,7 +37,7 @@ def test_approved_change_becomes_a_pull_request(
     assert "--base=main --head=feature/dev-1 --title=🤖 Add the note" in log
 
 
-def test_failed_command_goes_back_to_the_worker_without_the_tester(
+def test_failed_command_goes_back_to_the_worker_without_the_reviewer(
     make_runs: MakeRuns,
 ) -> None:
     agent = FakeAgent(texts=["bad", "ok"])
@@ -45,7 +45,7 @@ def test_failed_command_goes_back_to_the_worker_without_the_tester(
     start(runs)
     result = runs.resume("DEV-1", "approve")
     assert result["rounds"] == 2
-    assert agent.count("tester") == 1
+    assert agent.count("reviewer") == 1
     assert "`grep -q ok note.txt` failed" in agent.calls[2][1]
 
 
@@ -77,7 +77,7 @@ def test_a_blocked_worker_asks_the_user_without_spending_a_round(
     assert paused["reason"] == "No permission to edit x"
     assert paused["actions"] == ["continue", "abandon"]
     assert paused["rounds"] == 0
-    assert agent.count("tester") == 0
+    assert agent.count("reviewer") == 0
     assert git(root / "app", "branch", "--show-current") == "feature/dev-1"
 
     result = runs.resume("DEV-1", "continue", "Leave x out")

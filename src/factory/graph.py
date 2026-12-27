@@ -1,4 +1,4 @@
-"""The flow: analyst, user approval, worker, checks, tester, reviewer and delivery."""
+"""The flow: analyst, user approval, worker, checks, reviewer and delivery."""
 
 import sys
 import time
@@ -26,7 +26,7 @@ from factory.settings import Settings
 type Update = dict[str, object]
 type Graph = CompiledStateGraph[State]
 
-ANALYST_ATTEMPTS = 2
+ANSWER_ATTEMPTS = 2
 # A finding goes to the worker from this score on
 FIX_SCORE = 5
 # Characters of a diff that the history keeps
@@ -96,6 +96,7 @@ def findings_text(findings: list[Finding]) -> str:
         f"{f.id}. {marks[f.accepted]}"
         + ("" if f.score is None else f"(score {f.score}/10) ")
         + f.text
+        + (f"\nWhy: {f.reason}" if f.reason else "")
         for f in findings
     )
 
@@ -103,8 +104,8 @@ def findings_text(findings: list[Finding]) -> str:
 def finding_note(finding: Finding) -> str:
     why = ", its fix changes the spec" if finding.changes_spec else ""
     return (
-        f"🤖 Review finding not fixed{why} (score {finding.score}/10):"
-        f"\n\n{finding.text}"
+        f"🤖 Review finding not fixed{why} (score {finding.score}/10)."
+        f"\n\n**Why:** {finding.reason}\n\n---\n\n{finding.text}"
     )
 
 
@@ -148,7 +149,7 @@ class Factory:
         home = self.roles.home_repo(state)
         note, cost = state.note, 0.0
         problems: list[str] = []
-        for _ in range(ANALYST_ATTEMPTS):
+        for _ in range(ANSWER_ATTEMPTS):
             answer = self.roles.analyst_spec(
                 state, previous, "\n".join([note, *problems])
             )
@@ -266,25 +267,21 @@ class Factory:
         self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
         return {"feedback": failure}
 
-    def tester(self, state: State) -> Update:
-        log("Tester: reviewing the change")
-        diff = self.run_branch(state).staged_diff()
-        answer = self.roles.tester(state, diff)
-        feedback = review_feedback(answer.value, state.current_spec)
-        self.record_verdict(
-            state, "Tester", "Tester approved", "Tester rejected", feedback
-        )
-        return {"feedback": feedback, "cost_usd": answer.cost_usd}
-
     def reviewer(self, state: State) -> Update:
-        log("Reviewer: choosing the effort of the review")
+        log("Reviewer: reading the change")
         diff = self.run_branch(state).staged_diff()
         answer = self.roles.reviewer(state, diff)
-        plan = answer.value
-        detail = sections(why=plan.reason)
-        title = f"Review effort: {plan.effort}"
-        self.journal.add(state.ticket, "Reviewer", title, detail)
-        return {"effort": plan.effort, "cost_usd": answer.cost_usd}
+        review = answer.value
+        feedback = review_feedback(review, state.current_spec)
+        self.record_verdict(
+            state, "Reviewer", "Change approved", "Change rejected", feedback
+        )
+        return {
+            "feedback": feedback,
+            "effort": review.effort,
+            "effort_reason": review.effort_reason,
+            "cost_usd": answer.cost_usd,
+        }
 
     def unresolved(self, state: State) -> Update:
         """The rounds ran out: nothing is asked and nothing is added."""
@@ -297,7 +294,7 @@ class Factory:
             url, blocker = self.open_draft(state, branch)
         self.journal.add(
             state.ticket,
-            "PR",
+            "Reviewer",
             "Round limit reached",
             sections(
                 why_it_was_rejected=state.feedback,
@@ -332,13 +329,15 @@ class Factory:
     def deliver(self, state: State) -> Update:
         log("Delivery: opening the pull request")
         spec = state.current_spec
-        body = pull_request_body(state.ticket, spec, effort=state.effort)
         branch = self.run_branch(state)
-        url = branch.deliver(spec.title, body)
-        detail = sections(pull_request=url)
-        self.journal.add(state.ticket, "PR", "Pull request opened", detail, url)
-        self.journal.fact(state.ticket, "pull_request", url=url, draft=False)
         reviewed = pr_agent_workflows(Path(state.repo))
+        effort = state.effort if reviewed else ""
+        body = pull_request_body(state.ticket, spec, effort=effort)
+        url = branch.deliver(spec.title, body)
+        why = f"{effort}: {state.effort_reason}" if effort else ""
+        detail = sections(pull_request=url, review_effort=why)
+        self.journal.add(state.ticket, "Reviewer", "Pull request opened", detail, url)
+        self.journal.fact(state.ticket, "pull_request", url=url, draft=False)
         return {"pr_url": url, "head": branch.head() if reviewed else ""}
 
     def await_review(self, state: State) -> Update:
@@ -360,11 +359,11 @@ class Factory:
         return {"findings": [f.model_dump() for f in findings]}
 
     def score(self, state: State) -> Update:
-        log("Analyst: scoring the review")
+        log("Reviewer: scoring the review")
         ids = [f.id for f in state.findings]
         note, cost = "", 0.0
-        for _ in range(ANALYST_ATTEMPTS):
-            answer = self.roles.analyst_scores(state, note)
+        for _ in range(ANSWER_ATTEMPTS):
+            answer = self.roles.reviewer_scores(state, note)
             cost += answer.cost_usd
             scores = {s.id: s for s in answer.value.scores}
             if sorted(s.id for s in answer.value.scores) == ids:
@@ -373,6 +372,7 @@ class Factory:
                         update={
                             "score": (found := scores[f.id]).score,
                             "changes_spec": found.changes_spec,
+                            "reason": found.reason,
                             # Only the user changes the approved spec
                             "accepted": found.score >= FIX_SCORE
                             and not found.changes_spec,
@@ -389,7 +389,7 @@ class Factory:
                     "cost_usd": cost,
                 }
             note = f"Score exactly these findings, each one once: {ids}"
-        raise FactoryError("The analyst did not score every finding.")
+        raise FactoryError("The reviewer did not score every finding.")
 
     def apply_review(self, state: State) -> Update:
         self.note_on_pr(state, [f for f in state.findings if not f.accepted])
@@ -403,18 +403,24 @@ class Factory:
         branch = self.run_branch(state)
         branch.commit(f"Fix the review findings: {state.current_spec.title}")
         branch.push()
-        self.journal.add(state.ticket, "PR", "Fix pushed", url=state.pr_url)
+        self.journal.add(state.ticket, "Reviewer", "Fix pushed", url=state.pr_url)
         return {"head": branch.head()}
 
     def finish(self, state: State) -> Update:
         self.run_branch(state).leave()
-        self.journal.add(state.ticket, "PR", "Ready to review", url=state.pr_url)
+        self.journal.add(
+            state.ticket, "Ready for Approval", "Ready to review", url=state.pr_url
+        )
         return {"outcome": "delivered"}
 
     def abandon(self, state: State) -> Update:
         if state.branch:
             self.run_branch(state).abandon(f"factory {state.ticket}", state.head)
-        self.journal.add(state.ticket, "PR", "Run abandoned", url=state.pr_url)
+        # The stage that the run had reached
+        stage = "Worker" if state.branch else "Spec"
+        if state.pr_url:
+            stage = "Reviewer"
+        self.journal.add(state.ticket, stage, "Run abandoned", url=state.pr_url)
         return {"outcome": "abandoned"}
 
     # Routes
@@ -434,17 +440,15 @@ class Factory:
     def after_user(self, state: State) -> Literal["worker", "abandon"]:
         return "abandon" if state.decision == "abandon" else "worker"
 
-    def after_check(self, state: State) -> Literal["tester", "worker", "unresolved"]:
-        return self.next_round(state) if state.feedback else "tester"
+    def after_check(self, state: State) -> Literal["reviewer", "worker", "unresolved"]:
+        return self.next_round(state) if state.feedback else "reviewer"
 
-    def after_tester(
+    def after_reviewer(
         self, state: State
-    ) -> Literal["reviewer", "deliver", "push_fix", "worker", "unresolved"]:
+    ) -> Literal["deliver", "push_fix", "worker", "unresolved"]:
         if state.feedback:
             return self.next_round(state)
-        if state.pr_url:
-            return "push_fix"
-        return "reviewer" if pr_agent_workflows(Path(state.repo)) else "deliver"
+        return "push_fix" if state.pr_url else "deliver"
 
     def after_deliver(self, state: State) -> Literal["await_review", "finish"]:
         return "await_review" if state.head else "finish"
@@ -477,7 +481,6 @@ class Factory:
         graph.add_node("worker", self.worker)
         graph.add_node("ask_user", self.ask_user)
         graph.add_node("check", self.check)
-        graph.add_node("tester", self.tester)
         graph.add_node("reviewer", self.reviewer)
         graph.add_node("unresolved", self.unresolved)
         graph.add_node("deliver", self.deliver)
@@ -494,8 +497,7 @@ class Factory:
         graph.add_conditional_edges("worker", self.after_worker)
         graph.add_conditional_edges("ask_user", self.after_user)
         graph.add_conditional_edges("check", self.after_check)
-        graph.add_conditional_edges("tester", self.after_tester)
-        graph.add_edge("reviewer", "deliver")
+        graph.add_conditional_edges("reviewer", self.after_reviewer)
         graph.add_conditional_edges("deliver", self.after_deliver)
         graph.add_conditional_edges("await_review", self.after_review)
         graph.add_edge("score", "apply_review")

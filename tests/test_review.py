@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from factory.errors import FactoryError
 from factory.git import Comment
 from factory.graph import pull_request_body
-from factory.models import Review, ReviewPlan, Score
+from factory.models import Review, Score
 from factory.review import (
     guide_findings,
     pr_agent_workflows,
@@ -84,7 +84,7 @@ def test_a_review_without_findings_ends_the_run(
     agent = FakeAgent()
     assert deliver(make_runs(agent))["status"] == "delivered"
     assert current_branch(root) == "main"
-    assert len(agent.calls) == 4
+    assert len(agent.calls) == 3
     head = git(root / "app.git", "rev-parse", "feature/dev-1")
     assert f"--workflow=review.yml --commit={head}" in gh_log(root)
 
@@ -113,7 +113,7 @@ def test_a_missing_review_stops_and_can_be_retried(
 
     set_reviews(root, CLEAN)
     assert runs.retry("DEV-1")["status"] == "delivered"
-    assert len(agent.calls) == 4
+    assert len(agent.calls) == 3
     assert gh_log(root).count("pr create") == 1
 
 
@@ -138,11 +138,14 @@ def test_high_scores_are_fixed_and_pushed_to_the_same_pull_request(
     assert "About Leak" in worker
     assert "Rename" not in worker
     assert "🤖 Review finding not fixed (score 4/10)" in gh_log(root)
+    # Only the finding that stays says why
+    assert "**Why:** Reason 3" in gh_log(root)
+    assert "Reason 1" not in gh_log(root)
     assert "**Suggestion:** Rename" in gh_log(root)
-    # The tester sees the whole change of the pull request
-    tester = prompts_of(agent, "tester")[1]
-    assert "new file mode" in tester
-    assert "+ok 2" in tester
+    # The reviewer sees the whole change of the pull request
+    last = prompts_of(agent, "reviewer")[-1]
+    assert "new file mode" in last
+    assert "+ok 2" in last
 
 
 def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
@@ -164,12 +167,11 @@ def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> No
         ("Spec", None),
         ("WorkerReport", ["grep -q ok note.txt"]),
         ("Review", None),
-        ("ReviewPlan", None),
         ("Scores", None),
     ]
-    roles = ["analyst", "worker", "tester", "reviewer", "analyst"]
+    roles = ["analyst", "worker", "reviewer", "reviewer"]
     assert [model for model, _ in agent.calls] == roles
-    openings = ["analyst", "developer", "tester", "reviewer", "analyst"]
+    openings = ["analyst", "developer", "reviewer", "reviewer"]
     for (_, prompt), opening in zip(agent.calls, openings, strict=True):
         assert prompt.startswith(f"You are the {opening}.")
 
@@ -189,8 +191,7 @@ def test_the_reviewer_chooses_the_effort_of_the_review(
 def test_the_workflow_reads_the_effort_that_the_factory_writes() -> None:
     workflow = (ROOT / ".github" / "workflows" / "pr_agent.yml").read_text()
     for effort in ("low", "high"):
-        plan = ReviewPlan.model_validate({"effort": effort, "reason": "Why"})
-        body = pull_request_body("DEV-1", make_spec(), effort=plan.effort)
+        body = pull_request_body("DEV-1", make_spec(), effort=effort)
         assert f"'{body.splitlines()[-1]}') && '{effort}'" in workflow
 
 
@@ -207,8 +208,8 @@ def test_a_fix_does_not_wait_for_another_review(
     assert result["status"] == "delivered"
     assert remote_note(root) == "ok 2"
     assert gh_log(root).count("run list") == 1
-    # The effort is chosen once
-    assert agent.count("reviewer") == 1
+    # The change, the scores and the fix
+    assert agent.count("reviewer") == 3
 
 
 def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
@@ -327,7 +328,7 @@ def test_every_finding_needs_a_score(root: Path, make_runs: MakeRuns) -> None:
 @pytest.mark.parametrize("value", [0, 11])
 def test_a_score_out_of_range_is_refused(value: int) -> None:
     with pytest.raises(ValidationError):
-        Score(id=1, score=value, changes_spec=False)
+        Score(id=1, score=value, changes_spec=False, reason="Why")
 
 
 @pytest.mark.parametrize("stage", ["blocked", "stopped", "push"])

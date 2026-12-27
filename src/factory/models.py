@@ -59,13 +59,6 @@ class WorkerReport(Strict):
     )
 
 
-class ReviewPlan(Strict):
-    effort: Literal["low", "high"] = Field(
-        description="How hard the automatic reviewer has to think"
-    )
-    reason: str = Field(min_length=1, description="Why, in one sentence")
-
-
 class CriterionResult(Strict):
     met: bool
     evidence: str = Field(description="File and line, or what is missing")
@@ -79,6 +72,12 @@ class Review(Strict):
         description="A test was removed, skipped or loosened to make it pass"
     )
     problems: list[str] = Field(description="Bugs that block the approval")
+    effort: Literal["low", "high"] = Field(
+        description="How hard the automatic reviewer has to think"
+    )
+    effort_reason: str = Field(
+        min_length=1, description="Why that effort, in one sentence"
+    )
 
 
 class Score(Strict):
@@ -86,6 +85,10 @@ class Score(Strict):
     score: int = Field(ge=1, le=10, description="Severity of the finding")
     changes_spec: bool = Field(
         description="Fixing the finding changes the approved spec"
+    )
+    reason: str = Field(
+        min_length=1,
+        description="Why it gets that score, in English, in three sentences at most",
     )
 
 
@@ -98,9 +101,10 @@ class Finding(Strict):
 
     id: int
     text: str
-    # Empty until the analyst scores it
+    # Empty until the reviewer scores it
     score: int | None = None
     changes_spec: bool = False
+    reason: str = ""
     # Whether the worker fixes it. Empty until it has a score.
     accepted: bool | None = None
 
@@ -125,8 +129,9 @@ class State(Strict):
     feedback: str = ""
     # What stops the worker. Empty while it can go on.
     blocked: str = ""
-    # Effort of the PR Agent review. Empty leaves its default.
+    # Effort of the PR Agent review, and why the reviewer chose it
     effort: str = ""
+    effort_reason: str = ""
     decision: str = ""
     outcome: str = ""
     pr_url: str = ""

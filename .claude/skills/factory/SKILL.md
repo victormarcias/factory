@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker, a tester and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
 model: sonnet
 metadata:
   author: Victor Marcias

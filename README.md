@@ -1,6 +1,6 @@
 # factory
 
-Turns a ticket into a reviewed pull request with four agents.
+Turns a ticket into a reviewed pull request with three agents.
 
 ![Flow from the ticket to the reviewed pull request](docs/flow.svg)
 
@@ -10,13 +10,12 @@ Turns a ticket into a reviewed pull request with four agents.
 3. The worker builds it on a `feature/<ticket>` branch. When something that only
    the user can solve stops it, the run pauses and asks.
 4. The checks run the commands of the spec and the commit hook. A failure goes
-   back to the worker without calling the tester.
-5. The tester compares the diff with each criterion, and rejects weakened tests.
-6. The reviewer reads the spec and the diff, and chooses the effort of the PR
-   Agent review.
-7. The change is committed, pushed and opened as a pull request. The factory
+   back to the worker without calling the reviewer.
+5. The reviewer compares the diff with each criterion, and rejects weakened
+   tests. It also chooses the effort of the PR Agent review.
+6. The change is committed, pushed and opened as a pull request. The factory
    waits for its review and fixes the findings.
-8. The user checks the pull request and merges it.
+7. Ready for Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
 
@@ -26,9 +25,10 @@ From the approval of the spec until the run ends, the program serves a page on
 `http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
 busy port stops the approval before anything starts.
 
-- The stages Spec, Worker, Checks, Tester, Reviewer and PR filter the steps.
-  Each step has its time and opens to show its detail: the spec, the files that
-  a round touched, why the round started and what changed in it.
+- The stages Spec, Worker, Checks, Reviewer and Ready for Approval filter the
+  steps. In the last one, the pull request waits for the user. Each step has its
+  time and opens to show its detail: the spec, the files that a round touched,
+  why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
 - The later pauses are answered with buttons: a blocked worker, which can go on
   with a note from the user, and a failed step, which can be retried. Both can
@@ -64,7 +64,7 @@ Agent in `config.reasoning_effort`, as
 [pr_agent.yml](.github/workflows/pr_agent.yml) does. Without that line, PR Agent
 uses its default, `medium`.
 
-The analyst scores each finding of the review from 1 to 10:
+The reviewer scores each finding of the review from 1 to 10:
 
 | Finding                  | What happens              |
 | ------------------------ | ------------------------- |
@@ -72,7 +72,8 @@ The analyst scores each finding of the review from 1 to 10:
 | Less than 5              | Noted on the pull request |
 | Its fix changes the spec | Noted on the pull request |
 
-- A fix passes the checks and the tester, and is pushed to the same pull
+- The note on the pull request says why the finding was not fixed.
+- A fix passes the checks and the reviewer, and is pushed to the same pull
   request. Its rounds count from zero.
 - The run ends after the fix, without waiting for another review.
 - Abandoning leaves the pull request open and stashes the unfinished fix.

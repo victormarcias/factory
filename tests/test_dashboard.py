@@ -151,9 +151,8 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
         "Spec",
         "Worker",
         "Checks",
-        "Tester",
         "Reviewer",
-        "PR",
+        "Ready for Approval",
     }
     assert all(step["time"] > 0 for step in last["steps"])
     assert "note.txt says ok" in detail(last, "Spec written")["Criteria"]
@@ -195,7 +194,7 @@ def test_a_failed_step_is_retried_from_the_page(
             "retry",
             "abandon",
         ]
-        assert "PR: Step failed" in titles(stopped)
+        assert "Reviewer: Step failed" in titles(stopped)
         hook.unlink()
         page.answer(stopped, "retry")
         assert page.state(ended)["status"] == "delivered"
@@ -450,9 +449,8 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         # Stages, colors and themes
         '["Spec", "in"]',
         '["Checks", "data"]',
-        '["Tester", "client"]',
-        '["Reviewer", "logic"]',
-        '["PR", "out"]',
+        '["Reviewer", "client"]',
+        '["Ready for Approval", "out"]',
         "prefers-color-scheme: dark",
         # Only the steps of the chosen stage
         "step.dataset.stage !== view.stage",

@@ -63,11 +63,11 @@
   <text class="t" x="346" y="260">Checks</text>
   <text class="s" x="346" y="283">run the spec's commands</text>
   <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="260">Tester</text>
+  <text class="t" x="646" y="260">Reviewer</text>
   <text class="s" x="646" y="283">compares diff and criteria</text>
-  <rect class="box logic" x="930" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="260">Reviewer</text>
-  <text class="s" x="946" y="283">chooses the review effort</text>
+  <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="260">Pull request</text>
+  <text class="s" x="946" y="283">carries the review effort</text>
 
   <!-- Main path -->
   <path class="a" d="M270 105H330" marker-end="url(#ar)"/>
@@ -86,24 +86,20 @@
   <text class="s mid" x="300" y="336">rejected</text>
 
   <!-- Review -->
-  <rect class="box out" x="930" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="460">Pull request</text>
-  <text class="s" x="946" y="483">holds the approved change</text>
+  <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="460">PR Agent</text>
+  <text class="s" x="946" y="483">one review, 15 min wait</text>
   <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="460">PR Agent</text>
-  <text class="s" x="646" y="483">one review, 15 min wait</text>
-  <rect class="box logic" x="330" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="346" y="460">Analyst</text>
-  <text class="s" x="346" y="483">scores each finding</text>
+  <text class="t" x="646" y="460">Reviewer</text>
+  <text class="s" x="646" y="483">scores each finding</text>
   <rect class="box client" x="30" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="46" y="460">User</text>
-  <text class="s" x="46" y="483">checks and merges the PR</text>
+  <text class="t" x="46" y="460">Ready for Approval</text>
+  <text class="s" x="46" y="483">the user merges the PR</text>
   <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
   <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
-  <path class="a" d="M630 465H570" marker-end="url(#ar)"/>
-  <path class="a" d="M330 465H270" marker-end="url(#ar)"/>
-  <path class="a" d="M450 430V385H90V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="270" y="376">5 or more: fixed once</text>
+  <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
+  <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
+  <text class="s mid" x="420" y="376">5 or more: fixed once</text>
 
   <text class="s" x="30" y="528">Blocked worker: asks on 127.0.0.1:8001</text>
   <text class="s" x="30" y="551">Below 5, or a spec change: noted on the PR</text>

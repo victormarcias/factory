@@ -1,7 +1,7 @@
 # factory
 
-Turns a ticket into a pull request with four agents: analyst, worker, tester
-and reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
+Turns a ticket into a pull request with three agents: analyst, worker and
+reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
   `cli.py` prints the result as the last JSON line. `review.py` reads the PR
