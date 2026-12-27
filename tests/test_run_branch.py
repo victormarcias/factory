@@ -36,6 +36,9 @@ ACTIONS: list[Callable[[RunBranch], object]] = [
     lambda run: run.abandon("Work", "0000"),
     lambda run: run.head(),
     lambda run: run.leave(),
+    lambda run: run.changed_files(),
+    lambda run: run.snapshot(),
+    lambda run: run.changes("HEAD", "HEAD"),
 ]
 
 

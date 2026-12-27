@@ -11,6 +11,20 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class Option(Strict):
+    answer: str = Field(min_length=1, description="Label of the button")
+    effect: str = Field(min_length=1, description="What choosing it does")
+
+
+class Question(Strict):
+    question: str = Field(min_length=1)
+    context: str = Field(
+        min_length=1,
+        description="What left it open and what changes with the answer",
+    )
+    options: list[Option] = Field(min_length=2)
+
+
 class Spec(Strict):
     mode: Literal["prototype", "project"]
     title: str = Field(min_length=1, description="Pull request title, in English")
@@ -29,7 +43,7 @@ class Spec(Strict):
         min_length=1,
         description="Commands that must exit with 0, in order: tests, linter, build",
     )
-    questions: list[str] = Field(
+    questions: list[Question] = Field(
         description="What the ticket leaves open and the user has to decide"
     )
 
@@ -103,6 +117,8 @@ class State(Strict):
     note: str = ""
     rounds: int = 0
     limit: int = 0
+    # The working tree as the last round of the worker left it
+    tree: str = ""
     # Why the last round was rejected. Empty means it passed.
     feedback: str = ""
     decision: str = ""

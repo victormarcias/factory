@@ -1,4 +1,5 @@
-"""Command line. Prints one JSON object; the progress goes to stderr."""
+"""Command line. stdout has a JSON line for each fact and a last one with the
+result; the progress goes to stderr."""
 
 import argparse
 import fcntl
@@ -8,13 +9,16 @@ import sys
 from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import TextIO
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory.agent import CliAgent
+from factory.dashboard import PORT, busy_message, serve_run
 from factory.errors import FactoryError
-from factory.graph import Factory
-from factory.runs import Runs
+from factory.graph import Factory, log
+from factory.journal import Journal
+from factory.runs import Runs, Work
 from factory.settings import ROOT, load_settings, projects_root
 
 
@@ -33,10 +37,9 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("ticket")
     resume.add_argument(
         "action",
-        choices=["approve", "revise", "more", "respec", "decide", "abandon"],
+        choices=["approve", "revise", "decide", "abandon"],
     )
     resume.add_argument("--note", default="", help="what to change in the spec")
-    resume.add_argument("--rounds", type=int, default=1, help="rounds to add")
     for name, text in (("--accept", "findings to fix"), ("--reject", "to leave")):
         resume.add_argument(name, type=int, nargs="+", default=[], help=text)
 
@@ -49,43 +52,58 @@ def parser() -> argparse.ArgumentParser:
 
 
 @contextmanager
-def single_run(folder: Path) -> Generator[None]:
-    with (folder / "lock").open("w") as file:
+def single_run(folder: Path) -> Generator[TextIO]:
+    """Yields the lock file, where the run that holds it says where it is."""
+    with (folder / "lock").open("a+") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise FactoryError("Another run is working. Wait for it.") from error
-        yield
+            file.seek(0)
+            raise FactoryError(busy_message(file.read().strip())) from error
+        file.truncate(0)
+        try:
+            yield file
+        finally:
+            file.truncate(0)
 
 
-def execute(options: argparse.Namespace) -> dict[str, object]:
+def execute(
+    options: argparse.Namespace, data: Path = ROOT / "data", port: int = PORT
+) -> dict[str, object]:
     settings = load_settings()
-    data = ROOT / "data"
     data.mkdir(exist_ok=True)
-    agent = CliAgent(settings.agent_timeout_minutes * 60)
-    factory = Factory(settings, projects_root(), agent)
     path = data / "runs.sqlite"
+    agent = CliAgent(settings.agent_timeout_minutes * 60)
+    factory = Factory(settings, projects_root(), agent, Journal(path))
     with closing(sqlite3.connect(path, check_same_thread=False)) as connection:
         runs = Runs(factory, SqliteSaver(connection))
         if options.command == "status":
             return runs.report(options.ticket)
-        with single_run(data):
-            match options.command:
-                case "start":
-                    file: Path | None = options.file
-                    text = file.read_text() if file else sys.stdin.read()
-                    return runs.start(options.ticket, text, options.repo)
-                case "resume":
-                    return runs.resume(
-                        options.ticket,
-                        options.action,
-                        options.note,
-                        options.rounds,
-                        options.accept,
-                        options.reject,
-                    )
-                case _:
-                    return runs.retry(options.ticket)
+        with single_run(data) as lock:
+
+            def prepare() -> Work:
+                match options.command:
+                    case "start":
+                        file: Path | None = options.file
+                        text = file.read_text() if file else sys.stdin.read()
+                        return runs.new_run(options.ticket, text, options.repo)
+                    case "resume":
+                        return runs.answer(
+                            options.ticket,
+                            options.action,
+                            options.note,
+                            options.accept,
+                            options.reject,
+                        )
+                    case _:
+                        return runs.failed_step(options.ticket)
+
+            def announce(url: str) -> None:
+                lock.write(url)
+                lock.flush()
+                log(f"Dashboard: {url}")
+
+            return serve_run(runs, options.ticket, prepare, announce, port)
 
 
 def main() -> None:
@@ -94,4 +112,4 @@ def main() -> None:
     except (FactoryError, OSError) as error:
         print(json.dumps({"status": "error", "message": str(error)}))
         sys.exit(1)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False))

@@ -38,7 +38,7 @@ def reviewed(root: Path) -> None:
 
 def deliver(runs: Runs) -> dict[str, object]:
     runs.start("dev-1", "Add a note", "app")
-    return runs.resume("DEV-1", "approve", "", 1)
+    return runs.resume("DEV-1", "approve")
 
 
 def current_branch(root: Path) -> str:
@@ -253,9 +253,9 @@ def test_each_finding_is_accepted_or_rejected(root: Path, make_runs: MakeRuns) -
     ]
     for accept, reject in wrong:
         with pytest.raises(FactoryError, match="once"):
-            runs.resume("DEV-1", "decide", "", 1, accept, reject)
+            runs.resume("DEV-1", "decide", "", accept, reject)
 
-    result = runs.resume("DEV-1", "decide", "", 1, [1], [2])
+    result = runs.resume("DEV-1", "decide", "", [1], [2])
     assert result["status"] == "delivered"
     worker = prompts_of(agent, "worker")[1]
     assert "About Bug" in worker
@@ -275,7 +275,7 @@ def test_an_accepted_spec_change_becomes_a_criterion(
     )
     runs = make_runs(agent)
     deliver(runs)
-    result = runs.resume("DEV-1", "decide", "", 1, [1])
+    result = runs.resume("DEV-1", "decide", "", [1])
     assert result["status"] == "delivered"
     for _, prompt in agent.calls[-2:]:
         assert "The review finding is resolved:" in prompt
@@ -307,23 +307,25 @@ def test_a_failed_fix_goes_back_to_the_worker_without_pushing(
     assert fix_commits(root) == "2"
 
 
-def test_the_limit_of_a_fix_does_not_offer_a_new_spec(
+def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     root: Path, make_runs: MakeRuns
 ) -> None:
     set_reviews(root, ONE, CLEAN)
     agent = FakeAgent(
-        texts=["ok 1", "bad", "ok 2"],
-        reviews=[make_review(), make_review()],
+        texts=["ok 1", "bad"],
+        reviews=[make_review()],
         scores=[make_scores(8)],
     )
-    runs = make_runs(agent, max_rounds=1)
-    result = deliver(runs)
-    assert result["waiting_for"] == "limit"
-    assert result["actions"] == ["more", "abandon"]
+    result = deliver(make_runs(agent, max_rounds=1))
+
+    assert result["status"] == "unresolved"
+    assert "`grep -q ok note.txt` failed" in str(result["reason"])
+    assert result["pr_url"] == "https://example.com/pr/1"
+    assert current_branch(root) == "main"
     assert remote_note(root) == "ok 1"
-    with pytest.raises(FactoryError, match="not valid now"):
-        runs.resume("DEV-1", "respec", "Other", 1)
-    assert runs.resume("DEV-1", "more", "", 1)["status"] == "delivered"
+    assert fix_commits(root) == "1"
+    assert gh_log(root).count("pr create") == 1
+    assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
 
 
 def test_the_third_review_is_only_noted(root: Path, make_runs: MakeRuns) -> None:
@@ -360,13 +362,13 @@ def test_a_score_out_of_range_is_refused(value: int) -> None:
         Score(id=1, score=value, changes_spec=False)
 
 
-@pytest.mark.parametrize("stage", ["decision", "stopped", "limit", "push"])
+@pytest.mark.parametrize("stage", ["decision", "stopped", "push"])
 def test_abandoning_leaves_the_pull_request_open(
     root: Path, make_runs: MakeRuns, stage: str
 ) -> None:
     set_reviews(root, {"conclusion": "failure"} if stage == "stopped" else ONE)
     agent = FakeAgent(
-        texts=["ok 1", "bad" if stage == "limit" else "ok 2"],
+        texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
         scores=[make_scores(5 if stage == "decision" else 8)],
     )
@@ -384,16 +386,15 @@ def test_abandoning_leaves_the_pull_request_open(
     else:
         deliver(runs)
 
-    result = runs.resume("DEV-1", "abandon", "", 1)
+    result = runs.resume("DEV-1", "abandon")
 
     assert result["status"] == "abandoned"
     assert result["pr_url"] == "https://example.com/pr/1"
     assert current_branch(root) == "main"
     assert remote_note(root) == "ok 1"
     assert "pr close" not in gh_log(root)
-    if stage in {"limit", "push"}:
-        stashed = git(root / "app", "show", "stash@{0}:note.txt")
-        assert stashed == ("bad" if stage == "limit" else "ok 2")
+    if stage == "push":
+        assert git(root / "app", "show", "stash@{0}:note.txt") == "ok 2"
 
 
 def test_only_a_workflow_that_uses_it_counts(tmp_path: Path) -> None:

@@ -14,9 +14,10 @@ from langgraph.types import interrupt
 
 from factory import prompts
 from factory.agent import Agent
-from factory.checks import invalid_command, run_checks
+from factory.checks import draft_blocker, invalid_command, run_checks
 from factory.errors import FactoryError
 from factory.git import Repo, RunBranch
+from factory.journal import Journal, Section, Stage, sections
 from factory.models import Finding, Review, Scores, Spec, State, WorkerReport
 from factory.review import pr_agent_workflows, wait_for_review
 from factory.settings import Settings
@@ -31,6 +32,8 @@ MAX_FIXES = 2
 # A score from here on goes to the worker, and from here on the user decides
 FIX_SCORE = 7
 ASK_SCORE = 5
+# Characters of a diff that the history keeps
+HISTORY_DIFF_LIMIT = 20_000
 
 
 def log(text: str) -> None:
@@ -70,8 +73,36 @@ def review_feedback(review: Review, spec: Spec) -> str:
     return "\n".join(lines)
 
 
-def pull_request_body(ticket: str, spec: Spec) -> str:
-    return f"{spec.summary}\n\nTicket: {ticket}"
+def pull_request_body(ticket: str, spec: Spec, missing: str = "") -> str:
+    body = f"{spec.summary}\n\nTicket: {ticket}"
+    return f"{body}\n\n## Still missing\n\n{missing}" if missing else body
+
+
+def spec_sections(spec: Spec, repo: str) -> list[Section]:
+    questions = [
+        "\n".join(
+            [q.question, q.context, *(f"- {o.answer}: {o.effect}" for o in q.options)]
+        )
+        for q in spec.questions
+    ]
+    return sections(
+        summary=spec.summary,
+        criteria="\n".join(f"- {c}" for c in spec.criteria),
+        repo=Path(repo).name,
+        mode=f"{spec.mode}, in {spec.path}",
+        commands="\n".join(spec.commands),
+        open_questions="\n\n".join(questions),
+    )
+
+
+def findings_text(findings: list[Finding]) -> str:
+    marks = {None: "", True: "[fix] ", False: "[leave] "}
+    return "\n\n".join(
+        f"{f.id}. {marks[f.accepted]}"
+        + ("" if f.score is None else f"(score {f.score}/10) ")
+        + f.text
+        for f in findings
+    )
 
 
 def needs_user(finding: Finding) -> bool:
@@ -94,6 +125,7 @@ class Factory:
     settings: Settings
     root: Path
     agent: Agent
+    journal: Journal
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
 
@@ -136,11 +168,8 @@ class Factory:
     def po(self, state: State) -> Update:
         log("PO: writing the spec")
         requested = state.requested_repo
-        locked = state.branch != ""
         previous = state.spec
         home = find_repo(self.root, requested) if requested else self.prototypes_repo()
-        if locked:
-            home = Path(state.repo)
         note, cost = state.note, 0.0
         problems: list[str] = []
         for _ in range(PO_ATTEMPTS):
@@ -152,7 +181,6 @@ class Factory:
                     has_repo=bool(requested),
                     previous=previous,
                     note="\n".join([note, *problems]),
-                    locked=locked,
                 ),
                 Spec,
                 model=self.settings.models.po,
@@ -161,10 +189,6 @@ class Factory:
             )
             cost += answer.cost_usd
             spec = answer.value
-            if locked and previous:
-                spec = spec.model_copy(
-                    update={"mode": previous.mode, "path": previous.path}
-                )
             repo = home
             if spec.mode == "prototype":
                 repo = self.prototypes_repo()
@@ -172,6 +196,8 @@ class Factory:
             if not requested and spec.mode == "project":
                 problems.append("The ticket names no repo: use prototype.")
             if not problems:
+                detail = spec_sections(spec, str(repo))
+                self.journal.add(state.ticket, "Spec", "Spec written", detail)
                 return {
                     "spec": spec.model_dump(),
                     "repo": str(repo),
@@ -193,32 +219,33 @@ class Factory:
         return {"decision": answer["action"], "note": answer["note"]}
 
     def prepare(self, state: State) -> Update:
-        fresh: Update = {
+        base, branch = Repo(Path(state.repo)).create_branch(state.ticket)
+        log(f"Branch {branch} from {base}")
+        self.journal.add(state.ticket, "Worker", f"Branch {branch} from {base}")
+        return {
             "rounds": 0,
             "limit": self.settings.max_rounds,
             "feedback": "",
             "note": "",
+            "base": base,
+            "branch": branch,
         }
-        if state.branch:
-            self.run_branch(state).verify()
-            return fresh
-        base, branch = Repo(Path(state.repo)).create_branch(state.ticket)
-        log(f"Branch {branch} from {base}")
-        return {**fresh, "base": base, "branch": branch}
 
     def worker(self, state: State) -> Update:
         rounds = state.rounds + 1
         log(f"Worker: round {rounds} of {state.limit}")
         repo, folder, spec = Path(state.repo), self.folder(state), self.spec(state)
-        self.run_branch(state).verify()
+        branch = self.run_branch(state)
+        branch.verify()
         folder.mkdir(parents=True, exist_ok=True)
+        accepted = [f.text for f in state.findings if f.accepted]
         answer = self.agent(
             prompts.worker_prompt(
                 state.request,
                 spec,
                 self.rules(repo, folder),
                 state.feedback,
-                [f.text for f in state.findings if f.accepted],
+                accepted,
             ),
             WorkerReport,
             model=self.settings.models.worker,
@@ -226,7 +253,24 @@ class Factory:
             repo=repo,
             commands=spec.commands,
         )
-        return {"rounds": rounds, "cost_usd": answer.cost_usd}
+        # A repeated round keeps what the failed attempt changed
+        tree = branch.snapshot()
+        files, diff = branch.changes(state.tree or "HEAD", tree)
+        if len(diff) > HISTORY_DIFF_LIMIT:
+            diff = f"{diff[:HISTORY_DIFF_LIMIT]}\n[The diff is cut]"
+        why = state.feedback or "\n\n".join(accepted) or "First build of the spec."
+        self.journal.add(
+            state.ticket,
+            "Worker",
+            f"Round {rounds}",
+            sections(
+                why_this_round=why,
+                files_touched="\n".join(files) or "None.",
+                changes_in_this_round=diff,
+                worker_summary=answer.value.summary,
+            ),
+        )
+        return {"rounds": rounds, "tree": tree, "cost_usd": answer.cost_usd}
 
     def check(self, state: State) -> Update:
         log("Checks: tests and linter")
@@ -236,6 +280,7 @@ class Factory:
             self.spec(state).commands,
             self.settings.command_timeout_minutes * 60,
         )
+        self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
         return {"feedback": failure}
 
     def qa(self, state: State) -> Update:
@@ -250,26 +295,51 @@ class Factory:
             repo=repo,
         )
         feedback = review_feedback(answer.value, spec)
+        self.record_verdict(state, "QA", "QA approved", "QA rejected", feedback)
         return {"feedback": feedback, "cost_usd": answer.cost_usd}
 
-    def ask_limit(self, state: State) -> Update:
-        # An open pull request keeps its spec
-        respec = [] if state.pr_url else ["respec"]
-        answer = interrupt(
-            {
-                "waiting_for": "limit",
-                "actions": ["more", *respec, "abandon"],
-                "repo": Path(state.repo).name,
-                "branch": state.branch,
-                "rounds": state.rounds,
-                "feedback": state.feedback,
-            }
+    def unresolved(self, state: State) -> Update:
+        """The rounds ran out: nothing is asked and nothing is added."""
+        log("Delivery: the rounds ran out")
+        branch = self.run_branch(state)
+        url, blocker = state.pr_url, ""
+        if url:
+            branch.abandon(f"factory {state.ticket}", state.head)
+        else:
+            url, blocker = self.open_draft(state, branch)
+        self.journal.add(
+            state.ticket,
+            "PR",
+            "Round limit reached",
+            sections(
+                why_it_was_rejected=state.feedback,
+                draft_not_opened=blocker,
+                pull_request=url,
+            ),
+            url,
         )
-        return {
-            "decision": answer["action"],
-            "note": answer["note"],
-            "limit": state.rounds + answer["rounds"],
-        }
+        self.journal.fact(
+            state.ticket, "stopped", rounds=state.rounds, reason=state.feedback
+        )
+        return {"outcome": "unresolved", "pr_url": url}
+
+    def open_draft(self, state: State, branch: RunBranch) -> tuple[str, str]:
+        """The URL of the draft, or why the work went to the stash instead."""
+        spec, message = self.spec(state), f"factory {state.ticket}"
+        head = branch.head()
+        if not (blocker := draft_blocker(branch)):
+            try:
+                branch.commit(spec.title)
+            except FactoryError as error:
+                blocker = str(error)
+        if blocker:
+            branch.abandon(message, head)
+            return "", blocker
+        body = pull_request_body(state.ticket, spec, state.feedback)
+        url = branch.deliver(spec.title, body, draft=True)
+        self.journal.fact(state.ticket, "pull_request", url=url, draft=True)
+        branch.abandon(message)
+        return url, ""
 
     def deliver(self, state: State) -> Update:
         log("Delivery: opening the pull request")
@@ -277,6 +347,9 @@ class Factory:
         body = pull_request_body(state.ticket, spec)
         branch = self.run_branch(state)
         url = branch.deliver(spec.title, body)
+        detail = sections(pull_request=url)
+        self.journal.add(state.ticket, "PR", "Pull request opened", detail, url)
+        self.journal.fact(state.ticket, "pull_request", url=url, draft=False)
         reviewed = pr_agent_workflows(Path(state.repo))
         return {"pr_url": url, "head": branch.head() if reviewed else ""}
 
@@ -292,6 +365,8 @@ class Factory:
             self.clock,
         )
         findings = [Finding(id=n, text=text) for n, text in enumerate(texts, 1)]
+        detail = sections(findings=findings_text(findings) or "No findings.")
+        self.journal.add(state.ticket, "PR", "Review received", detail, state.pr_url)
         return {"findings": [f.model_dump() for f in findings]}
 
     def score(self, state: State) -> Update:
@@ -321,10 +396,17 @@ class Factory:
                             "score": scores[f.id].score,
                             "changes_spec": scores[f.id].changes_spec,
                         }
-                    ).model_dump()
+                    )
                     for f in state.findings
                 ]
-                return {"findings": findings, "cost_usd": cost}
+                detail = sections(findings=findings_text(findings))
+                self.journal.add(
+                    state.ticket, "PR", "Review scored", detail, state.pr_url
+                )
+                return {
+                    "findings": [f.model_dump() for f in findings],
+                    "cost_usd": cost,
+                }
             note = f"Score exactly these findings, each one once: {ids}"
         raise FactoryError("The PO did not score every finding.")
 
@@ -378,19 +460,26 @@ class Factory:
         branch = self.run_branch(state)
         branch.commit(f"Fix the review findings: {self.spec(state).title}")
         branch.push()
+        self.journal.add(state.ticket, "PR", "Fix pushed", url=state.pr_url)
         return {"head": branch.head(), "fixes": state.fixes + 1}
 
     def note_pending(self, state: State) -> Update:
         self.note_on_pr(state, state.findings)
+        detail = sections(findings=findings_text(state.findings))
+        self.journal.add(
+            state.ticket, "PR", "Findings left pending", detail, state.pr_url
+        )
         return {}
 
     def finish(self, state: State) -> Update:
         self.run_branch(state).leave()
+        self.journal.add(state.ticket, "PR", "Ready to review", url=state.pr_url)
         return {"outcome": "delivered"}
 
     def abandon(self, state: State) -> Update:
         if state.branch:
             self.run_branch(state).abandon(f"factory {state.ticket}", state.head)
+        self.journal.add(state.ticket, "PR", "Run abandoned", url=state.pr_url)
         return {"outcome": "abandoned"}
 
     # Routes
@@ -404,12 +493,12 @@ class Factory:
             case _:
                 return "abandon"
 
-    def after_check(self, state: State) -> Literal["qa", "worker", "ask_limit"]:
+    def after_check(self, state: State) -> Literal["qa", "worker", "unresolved"]:
         return self.next_round(state) if state.feedback else "qa"
 
     def after_qa(
         self, state: State
-    ) -> Literal["deliver", "push_fix", "worker", "ask_limit"]:
+    ) -> Literal["deliver", "push_fix", "worker", "unresolved"]:
         if state.feedback:
             return self.next_round(state)
         return "push_fix" if state.pr_url else "deliver"
@@ -428,17 +517,19 @@ class Factory:
     def after_apply(self, state: State) -> Literal["worker", "finish"]:
         return "worker" if any(f.accepted for f in state.findings) else "finish"
 
-    def next_round(self, state: State) -> Literal["worker", "ask_limit"]:
-        return "worker" if state.rounds < state.limit else "ask_limit"
+    def next_round(self, state: State) -> Literal["worker", "unresolved"]:
+        return "worker" if state.rounds < state.limit else "unresolved"
 
-    def after_limit(self, state: State) -> Literal["worker", "po", "abandon"]:
-        match state.decision:
-            case "more":
-                return "worker"
-            case "respec":
-                return "po"
-            case _:
-                return "abandon"
+    def record_verdict(
+        self, state: State, stage: Stage, passed: str, failed: str, reason: str
+    ) -> None:
+        """A rejection is also a fact of the run."""
+        title = failed if reason else passed
+        self.journal.add(state.ticket, stage, title, sections(reason=reason))
+        if reason:
+            self.journal.fact(
+                state.ticket, "rejected", round=state.rounds, reason=reason
+            )
 
     def build(self, checkpointer: BaseCheckpointSaver[str]) -> Graph:
         graph = StateGraph(State)
@@ -448,7 +539,7 @@ class Factory:
         graph.add_node("worker", self.worker)
         graph.add_node("check", self.check)
         graph.add_node("qa", self.qa)
-        graph.add_node("ask_limit", self.ask_limit)
+        graph.add_node("unresolved", self.unresolved)
         graph.add_node("deliver", self.deliver)
         graph.add_node("await_review", self.await_review)
         graph.add_node("score", self.score)
@@ -465,7 +556,6 @@ class Factory:
         graph.add_edge("worker", "check")
         graph.add_conditional_edges("check", self.after_check)
         graph.add_conditional_edges("qa", self.after_qa)
-        graph.add_conditional_edges("ask_limit", self.after_limit)
         graph.add_conditional_edges("deliver", self.after_deliver)
         graph.add_conditional_edges("await_review", self.after_review)
         graph.add_edge("score", "decide")
@@ -473,6 +563,7 @@ class Factory:
         graph.add_conditional_edges("apply_review", self.after_apply)
         graph.add_edge("push_fix", "await_review")
         graph.add_edge("note_pending", "finish")
+        graph.add_edge("unresolved", END)
         graph.add_edge("finish", END)
         graph.add_edge("abandon", END)
         return graph.compile(checkpointer=checkpointer)

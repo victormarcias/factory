@@ -4,15 +4,18 @@ Turns a ticket into a pull request with three agents: PO, worker and QA. The
 flow is a LangGraph graph in `src/factory/graph.py`.
 
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
-  `cli.py` prints the result as one JSON object. `review.py` reads the PR Agent
-  review.
+  `cli.py` prints the result as the last JSON line. `review.py` reads the PR
+  Agent review.
+- `dashboard.py` serves `page.html` on the loopback interface and takes the
+  answers of the pauses. `journal.py` keeps the steps of each run and prints
+  its facts, one JSON line each.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
 - The agents never get Git, network tools or commands outside the spec. A
   change to their permissions needs the user's approval.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.
-- The run state holds plain values, saved in `data/runs.sqlite`.
+- The run state holds plain values, saved in `data/runs.sqlite` with the steps.
 - `./run-tests.sh` runs the linter, the type checker and the tests. The tests
   use real Git repos in a temporary folder, a fake agent and a fake `gh`.
 - `typings/` declares the types that LangGraph leaves incomplete. A new use of

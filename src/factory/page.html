@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Factory run</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --fg: #1c2230;
+        --muted: #5d6677;
+        --line: #8a93a5;
+        --client: #3f7d1c;
+        --client-bg: #e8f4dd;
+        --logic: #4f46c8;
+        --logic-bg: #ebeafd;
+        --out: #b0306a;
+        --out-bg: #fbe6ef;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12151b;
+          --fg: #e6e9ef;
+          --muted: #9aa3b4;
+          --line: #6d7688;
+          --client: #9fd66f;
+          --client-bg: #1c2b12;
+          --logic: #a5a0ff;
+          --logic-bg: #1f1d3a;
+          --out: #ff8fc0;
+          --out-bg: #33182a;
+        }
+      }
+      body {
+        margin: 0 auto;
+        max-width: 900px;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: system-ui, Helvetica, sans-serif;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      a {
+        color: var(--logic);
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .client {
+        background: var(--client-bg);
+        border-color: var(--client);
+      }
+      .logic {
+        background: var(--logic-bg);
+        border-color: var(--logic);
+      }
+      .out {
+        background: var(--out-bg);
+        border-color: var(--out);
+      }
+      #stages {
+        display: flex;
+        align-items: center;
+        margin: 20px 0 10px;
+      }
+      .stage {
+        flex: 0 0 auto;
+        min-width: 96px;
+        padding: 16px;
+        border-radius: 10px;
+        border-style: solid;
+        border-width: 1.5px;
+        color: var(--fg);
+        font:
+          600 17px system-ui,
+          Helvetica,
+          sans-serif;
+        cursor: pointer;
+      }
+      .stage.selected {
+        border-width: 4px;
+        padding: 13.5px;
+      }
+      .arrow {
+        flex: 1;
+        height: 2px;
+        background: var(--line);
+        position: relative;
+      }
+      .arrow::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: -4px;
+        border: 5px solid transparent;
+        border-left-color: var(--line);
+        border-right-width: 0;
+      }
+      .legend span {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        border: 1px solid;
+        margin: 0 4px 0 14px;
+        vertical-align: -1px;
+      }
+      details,
+      #pause {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin: 10px 0;
+      }
+      summary {
+        cursor: pointer;
+      }
+      .time {
+        font-family: "Courier New", Courier, monospace;
+        margin-right: 10px;
+      }
+      h3 {
+        font-size: 14px;
+        margin: 12px 0 4px;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+        margin: 0;
+        font-size: 13px;
+      }
+      .choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: 8px 0;
+      }
+      .choice {
+        max-width: 260px;
+      }
+      .choice button {
+        font: inherit;
+        padding: 8px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        border: 1.5px solid var(--client);
+        background: var(--client-bg);
+        color: var(--fg);
+      }
+      .choice button.selected {
+        background: var(--client);
+        color: var(--bg);
+      }
+      .choice button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        font: inherit;
+      }
+      .confetti {
+        position: fixed;
+        top: -12px;
+        width: 8px;
+        height: 12px;
+        animation: fall linear forwards;
+        pointer-events: none;
+      }
+      @keyframes fall {
+        to {
+          transform: translateY(105vh) rotate(720deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Factory run</h1>
+    <div>
+      <span id="status">Connecting</span>
+      <a id="pr" target="_blank" rel="noreferrer" hidden>PR</a>
+    </div>
+    <div id="stages"></div>
+    <div class="muted legend">
+      <span class="client"></span>Person<span class="logic"></span>Logic<span
+        class="out"
+      ></span
+      >Output
+    </div>
+    <div id="pause" hidden></div>
+    <div id="steps"></div>
+    <script>
+      const STAGES = [
+        ["Spec", "client"],
+        ["Worker", "logic"],
+        ["Checks", "logic"],
+        ["QA", "logic"],
+        ["PR", "out"],
+      ];
+      const byId = (id) => document.getElementById(id);
+      let state = null;
+      let key = null;
+      let view = { stage: "", open: [] };
+      let shownPause = null;
+
+      function element(tag, text, className) {
+        const node = document.createElement(tag);
+        if (text) node.textContent = text;
+        if (className) node.className = className;
+        return node;
+      }
+
+      function save() {
+        localStorage.setItem(key, JSON.stringify(view));
+      }
+
+      function filterSteps() {
+        for (const step of byId("steps").children) {
+          step.hidden = view.stage !== "" && step.dataset.stage !== view.stage;
+        }
+        for (const button of byId("stages").querySelectorAll("button")) {
+          button.classList.toggle(
+            "selected",
+            button.textContent === view.stage,
+          );
+        }
+      }
+
+      function drawStages() {
+        STAGES.forEach(([name, type], index) => {
+          if (index) byId("stages").append(element("div", "", "arrow"));
+          const button = element("button", name, "stage " + type);
+          button.onclick = () => {
+            view.stage = view.stage === name ? "" : name;
+            save();
+            filterSteps();
+          };
+          byId("stages").append(button);
+        });
+      }
+
+      function sections(parts) {
+        return parts.flatMap((part) => [
+          element("h3", part.label),
+          element("pre", part.text),
+        ]);
+      }
+
+      function drawStep(step) {
+        const box = element("details");
+        box.dataset.id = step.id;
+        box.dataset.stage = step.stage;
+        box.open = view.open.includes(step.id);
+        const summary = element("summary");
+        const time = new Date(step.time * 1000).toLocaleTimeString("en-GB");
+        summary.append(
+          element("span", time, "time"),
+          element("span", step.stage + " · " + step.title),
+        );
+        box.append(summary, ...sections(step.detail));
+        box.ontoggle = () => {
+          view.open = view.open.filter((id) => id !== step.id);
+          if (box.open) view.open.push(step.id);
+          save();
+        };
+        return box;
+      }
+
+      function button(label, effect, onclick) {
+        const box = element("div", "", "choice");
+        const node = element("button", label);
+        node.onclick = onclick;
+        box.append(node, element("div", effect, "muted"));
+        return box;
+      }
+
+      function select(row, node) {
+        for (const other of row.querySelectorAll("button")) {
+          other.classList.toggle("selected", other === node);
+        }
+      }
+
+      async function send(reply, message) {
+        const buttons = byId("pause").querySelectorAll("button");
+        const disabled = [...buttons].map((node) => node.disabled);
+        buttons.forEach((node) => {
+          node.disabled = true;
+        });
+        const response = await fetch("/answer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(reply),
+        });
+        if (response.ok) return;
+        message.textContent = (await response.json()).message;
+        buttons.forEach((node, index) => {
+          node.disabled = disabled[index];
+        });
+      }
+
+      function drawPause(pause) {
+        const panel = byId("pause");
+        panel.replaceChildren();
+        panel.hidden = !pause;
+        if (!pause) return;
+        const reply = {
+          pause: pause.id,
+          action: "",
+          note: "",
+          answers: {},
+          accept: [],
+          reject: [],
+        };
+        const message = element("div", "", "muted");
+        const actions = element("div", "", "choices");
+        let main = null;
+        const note = element("textarea");
+
+        function refresh() {
+          if (!main) return;
+          if (pause.kind === "spec") {
+            main.disabled =
+              !Object.keys(reply.answers).length && !note.value.trim();
+          } else {
+            const chosen = reply.accept.length + reply.reject.length;
+            main.disabled = chosen !== pause.findings.length;
+          }
+        }
+
+        panel.append(
+          element("h3", "What happened"),
+          element("div", pause.happened),
+          element("h3", "What changes"),
+          element("div", pause.changes),
+          ...sections(pause.sections),
+        );
+
+        pause.questions.forEach((question, number) => {
+          const row = element("div", "", "choices");
+          question.options.forEach((option, index) => {
+            const box = button(option.answer, option.effect, (event) => {
+              if (reply.answers[number] === index) {
+                delete reply.answers[number];
+                select(row, null);
+              } else {
+                reply.answers[number] = index;
+                select(row, event.target);
+              }
+              refresh();
+            });
+            row.append(box);
+          });
+          panel.append(
+            element("h3", question.question),
+            element("div", question.context),
+            row,
+          );
+        });
+
+        pause.findings.forEach((finding) => {
+          const row = element("div", "", "choices");
+          const choose = (list, other) => (event) => {
+            reply[other] = reply[other].filter((id) => id !== finding.id);
+            if (!reply[list].includes(finding.id)) reply[list].push(finding.id);
+            select(row, event.target);
+            refresh();
+          };
+          row.append(
+            button("Fix", finding.fix, choose("accept", "reject")),
+            button("Leave", finding.leave, choose("reject", "accept")),
+          );
+          panel.append(
+            element("h3", "Finding " + finding.id),
+            element("div", finding.happened),
+            element("pre", finding.text),
+            row,
+          );
+        });
+
+        if (pause.kind === "spec") {
+          note.placeholder = "Other changes (optional)";
+          note.oninput = refresh;
+          panel.append(element("h3", "Other changes"), note);
+        }
+
+        pause.actions.forEach((action) => {
+          const box = button(action.label, action.effect, () => {
+            reply.action = action.action;
+            reply.note = note.value;
+            send(reply, message);
+          });
+          if (["revise", "decide"].includes(action.action)) {
+            main = box.querySelector("button");
+          }
+          actions.append(box);
+        });
+        panel.append(actions, message);
+        refresh();
+      }
+
+      function confetti() {
+        const colors = ["#4f46c8", "#3f7d1c", "#b0306a", "#0f7c86", "#f2b705"];
+        for (let index = 0; index < 160; index += 1) {
+          const piece = element("div", "", "confetti");
+          piece.style.left = Math.random() * 100 + "vw";
+          piece.style.background = colors[index % colors.length];
+          piece.style.animationDuration = 2 + Math.random() * 2 + "s";
+          piece.style.animationDelay = Math.random() + "s";
+          piece.onanimationend = () => piece.remove();
+          document.body.append(piece);
+        }
+      }
+
+      function celebrate() {
+        const done = "factory:confetti:" + state.ticket + ":" + state.run;
+        if (state.status !== "delivered" || localStorage.getItem(done)) return;
+        localStorage.setItem(done, "done");
+        confetti();
+      }
+
+      function render() {
+        const next = "factory:view:" + state.ticket + ":" + state.run;
+        if (next !== key) {
+          key = next;
+          const saved = JSON.parse(localStorage.getItem(key));
+          view = saved || { stage: view.stage, open: [] };
+          save();
+          byId("steps").replaceChildren();
+        }
+        byId("title").textContent = "Factory run " + state.ticket;
+        byId("status").textContent = state.reason
+          ? state.status + ": " + state.reason
+          : state.status;
+        byId("pr").hidden = !state.pr_link;
+        byId("pr").href = state.pr_link;
+        // Steps never change, so the ones on the page stay as they are
+        const drawn = byId("steps").children.length;
+        byId("steps").append(...state.steps.slice(drawn).map(drawStep));
+        filterSteps();
+        const pause = state.pause ? state.pause.id : null;
+        if (pause !== shownPause) {
+          shownPause = pause;
+          drawPause(state.pause);
+        }
+        if (state.ended) celebrate();
+      }
+
+      drawStages();
+      const source = new EventSource("/events");
+      source.onmessage = (event) => {
+        state = JSON.parse(event.data);
+        render();
+        if (state.ended) source.close();
+      };
+      source.onerror = () => {
+        byId("status").textContent = "Disconnected";
+        shownPause = null;
+        drawPause(null);
+      };
+    </script>
+  </body>
+</html>
