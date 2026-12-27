@@ -191,6 +191,10 @@ class FakeAgent:
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
+    # The commands and the extra folder that each call got
+    grants: list[tuple[str, list[str], Path | None]] = field(
+        default_factory=list[tuple[str, list[str], Path | None]]
+    )
 
     def __call__[T: BaseModel](
         self,
@@ -201,8 +205,10 @@ class FakeAgent:
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        reads: Path | None = None,
     ) -> Answer[T]:
         self.calls.append((model, prompt))
+        self.grants.append((model, list(commands or []), reads))
         value: BaseModel
         if schema is Scores:
             value = self.scores.pop(0)

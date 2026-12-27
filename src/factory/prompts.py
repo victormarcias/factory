@@ -1,5 +1,6 @@
 """The instructions of each role."""
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from factory.errors import FactoryError
@@ -26,6 +27,13 @@ build and a reviewer can check. Read the repo first. You only read.
 - What the ticket leaves open goes in `questions`. Do not guess. Each one has
   its context and two or more options, each with its effect, all in the
   language of the ticket.
+- Fill `ui` only when the ticket touches the UI. Its commands take a screenshot
+  of the repo's demo with test data and leave it in `image`. They follow the
+  rules of the other commands, and install what they need.
+- `before` is false when the screen is new or the repo has no demo. Without a
+  demo, creating one with test data is one more criterion.
+- `reference` is the name in `ticket_images` of the image that shows how the
+  screen has to look, exactly as written there. Leave it null without one.
 """
 
 PO_SCORES = """\
@@ -68,6 +76,30 @@ QA_PROTOTYPE = """\
 """
 
 
+WORKER_UI = """\
+The commands in `ui` take the screenshot of the demo, and you can run them. The
+image they leave is not part of the change.
+"""
+
+QA_UI = """\
+This change touches the UI. Read the screenshot `after`, listed in
+`screenshots`.
+"""
+
+QA_BEFORE = """\
+- Compare it with `before`: only what the ticket asks for may change.
+"""
+
+QA_REFERENCE = """\
+- The screen has to look like `reference`, the image of the ticket.
+"""
+
+QA_COMPARE = """\
+- Put in `screen_differences` each thing that fails the comparison. It rejects
+  the change even when every criterion is met.
+"""
+
+
 def section(name: str, text: str) -> str:
     return f"<{name}>\n{text.strip()}\n</{name}>" if text.strip() else ""
 
@@ -105,12 +137,14 @@ def po_prompt(
     has_repo: bool,
     previous: Spec | None,
     note: str,
+    images: Sequence[str] = (),
 ) -> str:
     return join(
         PO.format(prototypes_dir=prototypes_dir),
         "" if has_repo else "The ticket names no repo, so the mode is prototype.",
         rules,
         section("ticket", request),
+        section("ticket_images", "\n".join(images)),
         section("previous_spec", previous.model_dump_json(indent=2))
         if previous
         else "",
@@ -131,6 +165,7 @@ def worker_prompt(
 ) -> str:
     return join(
         WORKER,
+        WORKER_UI if spec.ui else "",
         rules,
         section("ticket", request),
         spec_text(spec),
@@ -145,12 +180,25 @@ def worker_prompt(
     )
 
 
-def qa_prompt(spec: Spec, rules: str, diff: str) -> str:
+def qa_prompt(
+    spec: Spec, rules: str, diff: str, screens: Mapping[str, Path] | None = None
+) -> str:
     cut = len(diff) > DIFF_LIMIT
+    screens = screens or {}
+    listed = "\n".join(f"{name}: {path}" for name, path in screens.items())
+    compared = [
+        text
+        for name, text in (("before", QA_BEFORE), ("reference", QA_REFERENCE))
+        if name in screens
+    ]
     return join(
         QA + (QA_PROTOTYPE if spec.mode == "prototype" else ""),
+        QA_UI if screens else "",
+        *compared,
+        QA_COMPARE if compared else "",
         rules,
         spec_text(spec),
+        section("screenshots", listed),
         section("diff", diff[:DIFF_LIMIT]),
         "The diff is cut. Read the changed files in the repo." if cut else "",
     )

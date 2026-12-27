@@ -215,6 +215,23 @@ class RunBranch:
         ).output
         return files, diff
 
+    def restore(self, tree: str) -> None:
+        """Returns the working tree and the index to a snapshot."""
+        output = self.repo.git(
+            "diff", "--name-only", "--no-renames", "-z", tree, self.snapshot()
+        ).output
+        if names := [f":(literal){name}" for name in output.split("\0") if name]:
+            self.repo.git(
+                "restore", f"--source={tree}", "--staged", "--worktree", "--", *names
+            )
+
+    def remove_if_new(self, name: str) -> None:
+        """Removes a file of the repo that the base does not have."""
+        self.verify()
+        object_name = f"{self.remote_base}:{name}"
+        if self.repo.git("cat-file", "-e", object_name, check=False).code != 0:
+            (self.repo.path / name).unlink(missing_ok=True)
+
     def run_commit_hook(self) -> Result:
         self.verify()
         return self.repo.git(

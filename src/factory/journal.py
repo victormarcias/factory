@@ -16,9 +16,12 @@ STAGES: dict[str, Stage] = {
     "po": "Spec",
     "approve_spec": "Spec",
     "prepare": "Worker",
+    "capture_before": "Worker",
     "worker": "Worker",
     "check": "Checks",
+    "capture": "Checks",
     "qa": "QA",
+    "approve_screen": "QA",
 }
 
 
@@ -117,6 +120,10 @@ class Journal:
                 "INSERT OR REPLACE INTO runs (ticket, id) VALUES (?, ?)",
                 (ticket, uuid4().hex),
             )
+
+    def folder(self, ticket: str) -> Path:
+        """The files of the current run, next to the history."""
+        return self.path.resolve().parent / "runs" / self.run_id(ticket)
 
     def run_id(self, ticket: str) -> str:
         with self.database() as database:

@@ -25,6 +25,27 @@ class Question(Strict):
     options: list[Option] = Field(min_length=2)
 
 
+# What the coding agent and the browser can show
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+
+class UiCheck(Strict):
+    """How the screen of a change to the UI is checked."""
+
+    commands: list[str] = Field(
+        min_length=1,
+        description="Commands that take the screenshot of the demo with test data",
+    )
+    image: str = Field(
+        min_length=1,
+        description="Image file that the commands leave, relative to path",
+    )
+    before: bool = Field(description="The screen can be captured before the change")
+    reference: str | None = Field(
+        default=None, description="Name of the image of the ticket, if it has one"
+    )
+
+
 class Spec(Strict):
     mode: Literal["prototype", "project"]
     title: str = Field(min_length=1, description="Pull request title, in English")
@@ -46,6 +67,9 @@ class Spec(Strict):
     questions: list[Question] = Field(
         description="What the ticket leaves open and the user has to decide"
     )
+    ui: UiCheck | None = Field(
+        default=None, description="Only for a change that touches the UI"
+    )
 
 
 class WorkerReport(Strict):
@@ -65,6 +89,10 @@ class Review(Strict):
         description="A test was removed, skipped or loosened to make it pass"
     )
     problems: list[str] = Field(description="Bugs that block the approval")
+    screen_differences: list[str] = Field(
+        default_factory=list[str],
+        description="What makes the screenshot comparison fail",
+    )
 
 
 class Score(Strict):
@@ -109,6 +137,8 @@ class State(Strict):
     ticket: str
     request: str
     requested_repo: str | None
+    # Names of the images of the ticket, kept in the folder of the run
+    images: list[str] = Field(default_factory=list[str])
     repo: str = ""
     base: str = ""
     # Empty until the factory creates it

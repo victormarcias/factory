@@ -15,6 +15,26 @@ Turns a ticket into a pull request with three agents.
 
 Abandoned work goes to a Git stash.
 
+## UI check
+
+For a ticket that touches the UI, the spec also says how to take a screenshot of
+the repo's demo with test data: the commands, the image they leave, whether the
+screen can be captured before the change and which image of the ticket shows the
+expected screen. A repo without a demo gets one as part of the change.
+
+- The screen is captured once before the first round, when it already exists. A
+  failure stops the run.
+- Each round that passes the checks captures it again. A command that fails, or
+  leaves no new image, rejects the round.
+- QA compares the new screenshot with the previous one, where only what the
+  ticket asks for may change, and with the image of the ticket.
+- The user approves the screenshot before the pull request is opened and before
+  each fix is pushed, or asks for changes with a note. The note goes to the
+  worker in one more round, which counts for the limit.
+
+The screenshots and the images of the ticket stay in `data/`, out of the pull
+request.
+
 ## Dashboard
 
 While a run is active, the program serves a page on `http://127.0.0.1:8001` and
@@ -25,9 +45,9 @@ it starts.
   time and opens to show its detail: the spec, the files that a round touched,
   why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
-- Every pause is answered with buttons: the spec, the findings of the review and
-  a failed step, which can be retried or abandoned. Each question shows what
-  happened, what changes and what each option does.
+- Every pause is answered with buttons: the spec, the screenshot, the findings
+  of the review and a failed step, which can be retried or abandoned. Each
+  question shows what happened, what changes and what each option does.
 - The open questions of a spec have their options as buttons. The chosen ones,
   with an optional text, go to the PO as the changes to make.
 - The "PR" link opens the pull request in `linear.review`.
@@ -103,6 +123,9 @@ uv run factory start DEV-12 --repo my-app --file ticket.md
 uv run factory status DEV-12
 ```
 
+Each image of the ticket is passed to `start` as a local file, with one
+`--image <file>` each.
+
 `start` keeps running until the run ends, and the run is answered on the
 dashboard. For a run whose process is no longer alive, these commands answer it
 and serve the dashboard again:
@@ -114,6 +137,10 @@ uv run factory resume DEV-12 decide --accept 1 3 --reject 2
 uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
 ```
+
+A run that waits for the screenshot shows the paths of its images in `status`,
+and is answered with `resume DEV-12 approve`, `revise --note "<change>"` or
+`abandon`.
 
 `stdout` has one JSON line for each fact of the run, as it happens: spec
 approved, stop, decision, pull request and the reason of each rejected round.

@@ -1,6 +1,7 @@
 """Starts, resumes and reports runs. One run per ticket."""
 
 import re
+import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +15,7 @@ from factory.errors import FactoryError
 from factory.git import Repo
 from factory.graph import Factory, Graph, find_repo, spec_sections
 from factory.journal import Journal, sections, stage_of
-from factory.models import State
+from factory.models import IMAGE_SUFFIXES, State
 
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
@@ -78,21 +79,38 @@ class Runs:
                 )
             raise
 
-    def new_run(self, ticket: str, request: str, repo: str | None) -> Work:
+    def new_run(
+        self,
+        ticket: str,
+        request: str,
+        repo: str | None,
+        images: Sequence[Path] = (),
+    ) -> Work:
         snapshot = self.snapshot(ticket)
         if snapshot.next:
             raise FactoryError(f"{ticket} already has a run. Resume it.")
         if not request.strip():
             raise FactoryError("The ticket is empty.")
+        names = [image.name for image in images]
+        for image in images:
+            if not image.is_file() or image.suffix.lower() not in IMAGE_SUFFIXES:
+                raise FactoryError(f"{image} is not an image file.")
+        if len(set(names)) != len(names):
+            raise FactoryError("Two images of the ticket have the same name.")
         name = repo or self.factory.settings.prototypes_repo
         Repo(find_repo(self.factory.root, name)).require_ready()
         first = State(
             ticket=ticket.upper(),
             request=request,
             requested_repo=repo,
+            images=names,
         )
         # The page needs the id of the run before its first step
         self.journal.begin(first.ticket)
+        folder = self.journal.folder(first.ticket) / "ticket"
+        for image in images:
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(image, folder / image.name)
 
         def work() -> None:
             self.checkpointer.delete_thread(first.ticket)
@@ -155,12 +173,25 @@ class Runs:
         reject: Sequence[int],
     ) -> None:
         state = self.state(ticket)
-        stage = stage_of(self.snapshot(ticket).next[0])
+        step = self.snapshot(ticket).next[0]
+        stage = stage_of(step)
         detail = sections(
             note=note,
             fix=", ".join(map(str, accept)),
             leave=", ".join(map(str, reject)),
         )
+        # A retry repeats a step and decides nothing about the screenshot
+        if step == "approve_screen" and action != "retry":
+            titles = {
+                "approve": "Screenshot approved",
+                "revise": "Screenshot: changes requested",
+                "abandon": "Screenshot: run abandoned",
+            }
+            self.journal.add(state.ticket, stage, titles[action], detail)
+            self.journal.fact(
+                state.ticket, "decision", on="screenshot", action=action, note=note
+            )
+            return
         if action == "approve" and state.spec:
             self.journal.add(state.ticket, stage, "Spec approved", detail)
             self.journal.fact(
@@ -186,8 +217,14 @@ class Runs:
             raise FactoryError(f"{ticket} has no failed step.")
         return self.answer(ticket, "retry")
 
-    def start(self, ticket: str, request: str, repo: str | None) -> dict[str, object]:
-        self.new_run(ticket, request, repo)()
+    def start(
+        self,
+        ticket: str,
+        request: str,
+        repo: str | None,
+        images: Sequence[Path] = (),
+    ) -> dict[str, object]:
+        self.new_run(ticket, request, repo, images)()
         return self.report(ticket)
 
     def resume(

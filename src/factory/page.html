@@ -231,6 +231,13 @@
         box-sizing: border-box;
         font: inherit;
       }
+      figure {
+        margin: 12px 0;
+      }
+      figure img {
+        max-width: 100%;
+        border: 1px solid var(--line);
+      }
       .confetti {
         position: fixed;
         top: -12px;
@@ -417,6 +424,8 @@
           if (pause.kind === "spec") {
             main.disabled =
               !Object.keys(reply.answers).length && !note.value.trim();
+          } else if (pause.kind === "screen") {
+            main.disabled = !note.value.trim();
           } else {
             const chosen = reply.accept.length + reply.reject.length;
             main.disabled = chosen !== pause.findings.length;
@@ -430,6 +439,15 @@
           element("div", pause.changes),
           ...sections(pause.sections),
         );
+
+        pause.images.forEach((image) => {
+          const figure = element("figure");
+          const picture = element("img");
+          picture.src = image.url;
+          picture.alt = image.label;
+          figure.append(element("figcaption", image.label), picture);
+          panel.append(figure);
+        });
 
         pause.questions.forEach((question, number) => {
           const row = element("div", "", "choices");
@@ -473,10 +491,14 @@
           );
         });
 
-        if (pause.kind === "spec") {
-          note.placeholder = "Other changes (optional)";
+        const noted = {
+          spec: ["Other changes", "Other changes (optional)"],
+          screen: ["Changes", "What has to change"],
+        }[pause.kind];
+        if (noted) {
+          note.placeholder = noted[1];
           note.oninput = refresh;
-          panel.append(element("h3", "Other changes"), note);
+          panel.append(element("h3", noted[0]), note);
         }
 
         pause.actions.forEach((action) => {

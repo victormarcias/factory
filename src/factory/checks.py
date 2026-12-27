@@ -1,11 +1,13 @@
 """The checks that need no agent: the commands of the spec and the linter."""
 
 import shlex
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 from factory.git import RunBranch, secret_files
+from factory.models import UiCheck
 from factory.process import run
 
 SHELL_CHARACTERS = set("|&;<>()$`\\\n*?~")
@@ -42,6 +44,55 @@ def run_checks(
     if failure := secret_failure(branch.staged_files()):
         return failure
     return hook_failure(branch)
+
+
+def screenshot_name(folder: Path, image: str, repo: Path) -> str | None:
+    """The image relative to the repo. None for a link or a path outside it."""
+    target = folder / image
+    resolved = target.resolve()
+    if target.is_symlink() or not resolved.is_relative_to(repo.resolve()):
+        return None
+    return resolved.relative_to(repo.resolve()).as_posix()
+
+
+def drop_screenshot(branch: RunBranch, folder: Path, ui: UiCheck) -> None:
+    """A screenshot left in the repo never is part of the change."""
+    if name := screenshot_name(folder, ui.image, branch.repo.path):
+        branch.remove_if_new(name)
+
+
+def take_screenshot(
+    branch: RunBranch,
+    folder: Path,
+    ui: UiCheck,
+    destination: Path,
+    timeout: float,
+) -> str:
+    """Moves a new screenshot to `destination`, and leaves the repo as it was.
+
+    Returns why there is none, or an empty text.
+    """
+    outside = f"{ui.image} is not a file of the repo."
+    destination.unlink(missing_ok=True)
+    drop_screenshot(branch, folder, ui)
+    if screenshot_name(folder, ui.image, branch.repo.path) is None:
+        return outside
+    tree = branch.snapshot()
+    image = folder / ui.image
+    try:
+        image.unlink(missing_ok=True)
+        for command in ui.commands:
+            if failure := run_command(command, folder, timeout):
+                return failure
+        if screenshot_name(folder, ui.image, branch.repo.path) is None:
+            return outside
+        if not image.is_file() or not image.stat().st_size:
+            return f"The screenshot commands left no new image at {ui.image}."
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(image, destination)
+        return ""
+    finally:
+        branch.restore(tree)
 
 
 def secret_failure(names: list[str]) -> str:

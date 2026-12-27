@@ -33,13 +33,21 @@ def parser() -> argparse.ArgumentParser:
         "--file", type=Path, help="text of the ticket; standard input by default"
     )
 
+    start.add_argument(
+        "--image",
+        type=Path,
+        action="append",
+        default=[],
+        help="image of the ticket, as a local file; repeat it for each one",
+    )
+
     resume = commands.add_parser("resume", help="answer a run that is waiting")
     resume.add_argument("ticket")
     resume.add_argument(
         "action",
         choices=["approve", "revise", "decide", "abandon"],
     )
-    resume.add_argument("--note", default="", help="what to change in the spec")
+    resume.add_argument("--note", default="", help="what to change")
     for name, text in (("--accept", "findings to fix"), ("--reject", "to leave")):
         resume.add_argument(name, type=int, nargs="+", default=[], help=text)
 
@@ -86,7 +94,9 @@ def execute(
                     case "start":
                         file: Path | None = options.file
                         text = file.read_text() if file else sys.stdin.read()
-                        return runs.new_run(options.ticket, text, options.repo)
+                        return runs.new_run(
+                            options.ticket, text, options.repo, options.image
+                        )
                     case "resume":
                         return runs.answer(
                             options.ticket,

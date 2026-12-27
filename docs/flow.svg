@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="570"
-    viewBox="0 0 1200 570" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="570"
+    viewBox="0 0 1500 570" role="img"
     aria-label="Flow from the ticket to the reviewed pull request">
   <style>
     svg {
@@ -37,23 +37,23 @@
       <path class="head" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" width="1200" height="570" rx="12"/>
+  <rect class="bg" width="1500" height="570" rx="12"/>
 
   <!-- Spec -->
   <rect class="box in" x="30" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="46" y="100">Ticket</text>
-  <text class="s" x="46" y="123">starts the run</text>
+  <text class="s" x="46" y="123">text and images</text>
   <rect class="box logic" x="330" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="100">PO</text>
   <text class="s" x="346" y="123">writes the spec</text>
   <rect class="box client" x="630" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="100">User</text>
   <text class="s" x="646" y="123">answers on the dashboard</text>
-  <rect class="box out" x="930" y="70" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="100">Unresolved</text>
-  <text class="s" x="946" y="123">draft or unchanged PR</text>
-  <path class="a" d="M830 230V210H1050V140" marker-end="url(#ar)"/>
-  <text class="s mid" x="950" y="202">5 rejected rounds</text>
+  <rect class="box out" x="1230" y="70" width="240" height="70" rx="10"/>
+  <text class="t" x="1246" y="100">Unresolved</text>
+  <text class="s" x="1246" y="123">draft or unchanged PR</text>
+  <path class="a" d="M830 230V210H1350V140" marker-end="url(#ar)"/>
+  <text class="s mid" x="1090" y="202">5 rejected rounds</text>
 
   <!-- Build -->
   <rect class="box logic" x="30" y="230" width="240" height="70" rx="10"/>
@@ -61,13 +61,16 @@
   <text class="s" x="46" y="283">builds the change</text>
   <rect class="box logic" x="330" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="260">Checks</text>
-  <text class="s" x="346" y="283">run the spec's commands</text>
+  <text class="s" x="346" y="283">commands, UI screenshot</text>
   <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="260">QA</text>
-  <text class="s" x="646" y="283">compares diff and criteria</text>
-  <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="260">Pull request</text>
-  <text class="s" x="946" y="283">holds the approved change</text>
+  <text class="s" x="646" y="283">diff, criteria, screens</text>
+  <rect class="box client" x="930" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="260">User</text>
+  <text class="s" x="946" y="283">approves the screenshot</text>
+  <rect class="box out" x="1230" y="230" width="240" height="70" rx="10"/>
+  <text class="t" x="1246" y="260">Pull request</text>
+  <text class="s" x="1246" y="283">holds the approved change</text>
 
   <!-- Main path -->
   <path class="a" d="M270 105H330" marker-end="url(#ar)"/>
@@ -77,6 +80,8 @@
   <path class="a" d="M270 265H330" marker-end="url(#ar)"/>
   <path class="a" d="M570 265H630" marker-end="url(#ar)"/>
   <path class="a" d="M870 265H930" marker-end="url(#ar)"/>
+  <path class="a" d="M1170 265H1230" marker-end="url(#ar)"/>
+  <text class="s mid" x="1050" y="322">UI changes only</text>
 
   <!-- Loops back -->
   <path class="a" d="M750 70V40H450V70" marker-end="url(#ar)"/>
@@ -84,19 +89,21 @@
   <path class="a" d="M750 300V345H150V300" marker-end="url(#ar)"/>
   <path class="a" d="M450 300V345"/>
   <text class="s mid" x="300" y="336">rejected</text>
+  <path class="a" d="M960 300V345H750"/>
+  <text class="s mid" x="855" y="364">asks for changes</text>
 
   <!-- Review -->
-  <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="460">PR Agent</text>
-  <text class="s" x="946" y="483">each push, 10 min wait</text>
+  <rect class="box logic" x="1230" y="430" width="240" height="70" rx="10"/>
+  <text class="t" x="1246" y="460">PR Agent</text>
+  <text class="s" x="1246" y="483">each push, 10 min wait</text>
   <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="460">PO</text>
   <text class="s" x="646" y="483">scores each finding</text>
   <rect class="box client" x="330" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="460">User</text>
   <text class="s" x="346" y="483">decides on the dashboard</text>
-  <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
-  <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
+  <path class="a" d="M1350 300V430" marker-end="url(#ar)"/>
+  <path class="a" d="M1230 465H870" marker-end="url(#ar)"/>
   <path class="a" d="M630 465H570" marker-end="url(#ar)"/>
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
   <text class="s mid" x="420" y="376">7 or more</text>
@@ -109,12 +116,12 @@
   <text class="s" x="30" y="549">Abandon: an open pull request stays open</text>
 
   <!-- Legend -->
-  <rect class="in" x="850" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="869" y="549">Input</text>
-  <rect class="client" x="930" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="949" y="549">Person</text>
-  <rect class="logic" x="1018" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="1037" y="549">Logic</text>
-  <rect class="out" x="1096" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="1115" y="549">Output</text>
+  <rect class="in" x="1150" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1169" y="549">Input</text>
+  <rect class="client" x="1230" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1249" y="549">Person</text>
+  <rect class="logic" x="1318" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1337" y="549">Logic</text>
+  <rect class="out" x="1396" y="538" width="12" height="12" rx="3"/>
+  <text class="s" x="1415" y="549">Output</text>
 </svg>

@@ -40,8 +40,12 @@ class Agent(Protocol):
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        reads: Path | None = None,
     ) -> Answer[T]:
-        """Without commands the agent only reads. With them it also edits."""
+        """Without commands the agent only reads. With them it also edits.
+
+        `reads` is one more folder that the agent can see.
+        """
         ...
 
 
@@ -58,8 +62,9 @@ class CliAgent:
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        reads: Path | None = None,
     ) -> Answer[T]:
-        arguments = build_arguments(schema, model, repo, commands)
+        arguments = build_arguments(schema, model, repo, commands, reads)
         try:
             result = run(arguments, folder, text=prompt, timeout=self.timeout)
         except FileNotFoundError as error:
@@ -74,6 +79,7 @@ def build_arguments(
     model: str,
     repo: Path,
     commands: Sequence[str] | None,
+    reads: Path | None = None,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
@@ -97,6 +103,7 @@ def build_arguments(
         f"--tools={','.join(tools)}",
         f"--settings={json.dumps(settings)}",
         f"--add-dir={repo}",
+        *([f"--add-dir={reads}"] if reads else []),
         f"--json-schema={json.dumps(schema.model_json_schema())}",
     ]
 

@@ -1,6 +1,7 @@
 """The local page of a run: it shows the steps and takes the answers."""
 
 import json
+import mimetypes
 import queue
 import socket
 import threading
@@ -44,6 +45,15 @@ class FindingChoice(TypedDict):
     leave: str
 
 
+class Image(TypedDict):
+    label: str
+    url: str
+
+
+# The screenshots of a pause, in the order the page shows them
+IMAGE_LABELS = {"after": "After", "before": "Before", "reference": "Ticket image"}
+
+
 class Pause(TypedDict):
     """A question for the user, with its context."""
 
@@ -55,6 +65,7 @@ class Pause(TypedDict):
     sections: list[Section]
     questions: list[dict[str, object]]
     findings: list[FindingChoice]
+    images: list[Image]
 
 
 class Reply(BaseModel):
@@ -133,6 +144,7 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
         "sections": [],
         "questions": [],
         "findings": [],
+        "images": [],
     }
     if waiting is None:
         return pause
@@ -157,6 +169,33 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
             ],
             sections=spec_sections(state.spec, state.repo),
             questions=[q.model_dump() for q in questions],
+        )
+        return pause
+    if waiting["waiting_for"] == "screen":
+        shown = cast(dict[str, str], waiting["images"])
+        pause.update(
+            kind="screen",
+            happened="QA approved the change. Check its screenshot.",
+            changes="Nothing is committed or pushed until the screenshot is approved.",
+            actions=[
+                choice("approve", "Approve", "Commits and pushes the change."),
+                choice(
+                    "revise",
+                    "Ask for changes",
+                    "Sends the note to the worker for one more round.",
+                ),
+                choice(
+                    "abandon",
+                    "Abandon",
+                    "Ends the run. Unfinished work goes to a Git stash, and an open "
+                    "pull request stays open.",
+                ),
+            ],
+            images=[
+                {"label": label, "url": f"/images/{number}/{name}"}
+                for name, label in IMAGE_LABELS.items()
+                if name in shown
+            ],
         )
         return pause
     findings = cast(list[dict[str, object]], waiting["findings"])
@@ -212,6 +251,23 @@ class Board:
             self.pause = pause
             self.status = "stopped" if pause["kind"] == "stopped" else "waiting"
         return self.replies.get()
+
+    def image(self, url: str) -> Path:
+        """An image of the open pause. Nothing else is read from the disk."""
+        missing = Refused(HTTPStatus.NOT_FOUND, "There is nothing here.")
+        with self.lock:
+            shown = [i["url"] for i in self.pause["images"]] if self.pause else []
+        if url not in shown:
+            raise missing
+        waiting = cast(
+            dict[str, object], self.runs.waiting(self.runs.snapshot(self.ticket))
+        )
+        images = cast(dict[str, str], waiting["images"])
+        path = Path(images[url.rsplit("/", 1)[-1]])
+        folder = self.runs.journal.folder(self.ticket.upper())
+        if not path.resolve().is_relative_to(folder) or not path.is_file():
+            raise missing
+        return path
 
     def submit(self, reply: Reply) -> None:
         with self.lock:
@@ -303,6 +359,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(HTTPStatus.OK, "text/html", PAGE.read_bytes())
             elif self.path == "/events":
                 self.send_events()
+            elif self.path.startswith("/images/"):
+                image = self.app.board.image(self.path)
+                kind = mimetypes.guess_type(image.name)[0] or "image/png"
+                self.send(HTTPStatus.OK, kind, image.read_bytes())
             else:
                 raise Refused(HTTPStatus.NOT_FOUND, "There is nothing here.")
         except Refused as error:
@@ -335,7 +395,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, status: HTTPStatus, kind: str, body: bytes) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        charset = "" if kind.startswith("image/") else "; charset=utf-8"
+        self.send_header("Content-Type", kind + charset)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

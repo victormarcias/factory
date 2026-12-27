@@ -1,8 +1,11 @@
-"""The flow: PO, user approval, worker, checks, QA, delivery and review."""
+"""The flow: PO, user approval, worker, checks, QA, delivery and review.
+
+A change to the UI also has its screenshots and the user's approval of them.
+"""
 
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -14,11 +17,27 @@ from langgraph.types import interrupt
 
 from factory import prompts
 from factory.agent import Agent
-from factory.checks import draft_blocker, invalid_command, run_checks
+from factory.checks import (
+    draft_blocker,
+    drop_screenshot,
+    invalid_command,
+    run_checks,
+    screenshot_name,
+    take_screenshot,
+)
 from factory.errors import FactoryError
 from factory.git import Repo, RunBranch
 from factory.journal import Journal, Section, Stage, sections
-from factory.models import Finding, Review, Scores, Spec, State, WorkerReport
+from factory.models import (
+    IMAGE_SUFFIXES,
+    Finding,
+    Review,
+    Scores,
+    Spec,
+    State,
+    UiCheck,
+    WorkerReport,
+)
 from factory.review import pr_agent_workflows, wait_for_review
 from factory.settings import Settings
 
@@ -47,9 +66,27 @@ def find_repo(root: Path, name: str) -> Path:
     return path
 
 
-def spec_problems(spec: Spec, repo: Path, prototypes: Path) -> list[str]:
-    problems = [p for c in spec.commands if (p := invalid_command(c))]
+def ui_problems(
+    ui: UiCheck, folder: Path, repo: Path, images: Sequence[str]
+) -> list[str]:
+    problems: list[str] = []
+    suffix = Path(ui.image).suffix.lower()
+    if suffix not in IMAGE_SUFFIXES or not screenshot_name(folder, ui.image, repo):
+        kinds = ", ".join(IMAGE_SUFFIXES)
+        problems.append(f"{ui.image} must be a file of the repo ending in {kinds}.")
+    if ui.reference is not None and ui.reference not in images:
+        problems.append(f"The ticket came with no image named {ui.reference}.")
+    return problems
+
+
+def spec_problems(
+    spec: Spec, repo: Path, prototypes: Path, images: Sequence[str] = ()
+) -> list[str]:
+    commands = [*spec.commands, *(spec.ui.commands if spec.ui else [])]
+    problems = [p for c in commands if (p := invalid_command(c))]
     folder = (repo / spec.path).resolve()
+    if spec.ui:
+        problems += ui_problems(spec.ui, folder, repo, images)
     if spec.mode == "prototype":
         if folder.parent != prototypes.resolve():
             problems.append(f"The path must be a folder inside {prototypes}.")
@@ -68,6 +105,7 @@ def review_feedback(review: Review, spec: Spec) -> str:
         if not result.met
     ]
     lines += [f"- Problem: {problem}" for problem in review.problems]
+    lines += [f"- Screen: {text}" for text in review.screen_differences]
     if review.tests_weakened:
         lines.append("- Tests were weakened. Restore them and fix the code.")
     return "\n".join(lines)
@@ -92,6 +130,19 @@ def spec_sections(spec: Spec, repo: str) -> list[Section]:
         mode=f"{spec.mode}, in {spec.path}",
         commands="\n".join(spec.commands),
         open_questions="\n\n".join(questions),
+        screenshot=ui_text(spec.ui) if spec.ui else "",
+    )
+
+
+def ui_text(ui: UiCheck) -> str:
+    return "\n".join(
+        [
+            "Commands:",
+            *ui.commands,
+            f"Image: {ui.image}",
+            f"Before the change: {'yes' if ui.before else 'no'}",
+            f"Image of the ticket: {ui.reference or 'none'}",
+        ]
     )
 
 
@@ -139,6 +190,34 @@ class Factory:
             raise FactoryError("The run has no spec yet.")
         return state.spec
 
+    def ui(self, state: State) -> UiCheck:
+        if (ui := self.spec(state).ui) is None:
+            raise FactoryError("The spec has no UI check.")
+        return ui
+
+    def screens(self, state: State) -> dict[str, Path]:
+        """The images of a change to the UI, in the folder of the run."""
+        ui = self.spec(state).ui
+        if ui is None:
+            return {}
+        run = self.journal.folder(state.ticket)
+        suffix = Path(ui.image).suffix.lower()
+        screens = {"after": run / f"after{suffix}"}
+        if ui.before:
+            screens["before"] = run / f"before{suffix}"
+        if ui.reference:
+            screens["reference"] = run / "ticket" / ui.reference
+        return screens
+
+    def screenshot(self, state: State, name: str) -> str:
+        return take_screenshot(
+            self.run_branch(state),
+            self.folder(state),
+            self.ui(state),
+            self.screens(state)[name],
+            self.settings.command_timeout_minutes * 60,
+        )
+
     def rules(self, repo: Path, folder: Path) -> str:
         shared = self.settings.rules_file
         return prompts.rules(repo, folder, self.root / shared if shared else None)
@@ -181,6 +260,7 @@ class Factory:
                     has_repo=bool(requested),
                     previous=previous,
                     note="\n".join([note, *problems]),
+                    images=state.images,
                 ),
                 Spec,
                 model=self.settings.models.po,
@@ -192,7 +272,9 @@ class Factory:
             repo = home
             if spec.mode == "prototype":
                 repo = self.prototypes_repo()
-            problems = spec_problems(spec, repo, repo / self.settings.prototypes_dir)
+            problems = spec_problems(
+                spec, repo, repo / self.settings.prototypes_dir, state.images
+            )
             if not requested and spec.mode == "project":
                 problems.append("The ticket names no repo: use prototype.")
             if not problems:
@@ -231,6 +313,13 @@ class Factory:
             "branch": branch,
         }
 
+    def capture_before(self, state: State) -> Update:
+        log("Screenshot: before the change")
+        if failure := self.screenshot(state, "before"):
+            raise FactoryError(failure)
+        self.journal.add(state.ticket, "Worker", "Screenshot before the change")
+        return {}
+
     def worker(self, state: State) -> Update:
         rounds = state.rounds + 1
         log(f"Worker: round {rounds} of {state.limit}")
@@ -251,8 +340,10 @@ class Factory:
             model=self.settings.models.worker,
             folder=folder,
             repo=repo,
-            commands=spec.commands,
+            commands=[*spec.commands, *(spec.ui.commands if spec.ui else [])],
         )
+        if spec.ui:
+            drop_screenshot(branch, folder, spec.ui)
         # A repeated round keeps what the failed attempt changed
         tree = branch.snapshot()
         files, diff = branch.changes(state.tree or "HEAD", tree)
@@ -283,20 +374,47 @@ class Factory:
         self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
         return {"feedback": failure}
 
+    def capture(self, state: State) -> Update:
+        log("Screenshot: after the change")
+        failure = self.screenshot(state, "after")
+        self.record_verdict(
+            state, "Checks", "Screenshot taken", "Screenshot failed", failure
+        )
+        return {"feedback": failure}
+
     def qa(self, state: State) -> Update:
         log("QA: reviewing the change")
         repo, folder, spec = Path(state.repo), self.folder(state), self.spec(state)
         diff = self.run_branch(state).staged_diff()
+        screens = self.screens(state)
         answer = self.agent(
-            prompts.qa_prompt(spec, self.rules(repo, folder), diff),
+            prompts.qa_prompt(spec, self.rules(repo, folder), diff, screens),
             Review,
             model=self.settings.models.qa,
             folder=folder,
             repo=repo,
+            reads=self.journal.folder(state.ticket) if screens else None,
         )
-        feedback = review_feedback(answer.value, spec)
+        review = answer.value
+        if not {"before", "reference"} & screens.keys():
+            review = review.model_copy(update={"screen_differences": []})
+        feedback = review_feedback(review, spec)
         self.record_verdict(state, "QA", "QA approved", "QA rejected", feedback)
         return {"feedback": feedback, "cost_usd": answer.cost_usd}
+
+    def approve_screen(self, state: State) -> Update:
+        answer = interrupt(
+            {
+                "waiting_for": "screen",
+                "actions": ["approve", "revise", "abandon"],
+                "repo": Path(state.repo).name,
+                "branch": state.branch,
+                "pr_url": state.pr_url,
+                "images": {k: str(v) for k, v in self.screens(state).items()},
+            }
+        )
+        feedback = answer["note"].strip() if answer["action"] == "revise" else ""
+        return {"decision": answer["action"], "feedback": feedback}
 
     def unresolved(self, state: State) -> Update:
         """The rounds ran out: nothing is asked and nothing is added."""
@@ -493,14 +611,39 @@ class Factory:
             case _:
                 return "abandon"
 
-    def after_check(self, state: State) -> Literal["qa", "worker", "unresolved"]:
+    def after_prepare(self, state: State) -> Literal["capture_before", "worker"]:
+        ui = self.spec(state).ui
+        return "capture_before" if ui and ui.before else "worker"
+
+    def after_check(
+        self, state: State
+    ) -> Literal["capture", "qa", "worker", "unresolved"]:
+        if state.feedback:
+            return self.next_round(state)
+        return "capture" if self.spec(state).ui else "qa"
+
+    def after_capture(self, state: State) -> Literal["qa", "worker", "unresolved"]:
         return self.next_round(state) if state.feedback else "qa"
 
     def after_qa(
         self, state: State
-    ) -> Literal["deliver", "push_fix", "worker", "unresolved"]:
+    ) -> Literal["approve_screen", "deliver", "push_fix", "worker", "unresolved"]:
         if state.feedback:
             return self.next_round(state)
+        return "approve_screen" if self.spec(state).ui else self.publish(state)
+
+    def after_screen(
+        self, state: State
+    ) -> Literal["deliver", "push_fix", "worker", "unresolved", "abandon"]:
+        match state.decision:
+            case "approve":
+                return self.publish(state)
+            case "revise":
+                return self.next_round(state)
+            case _:
+                return "abandon"
+
+    def publish(self, state: State) -> Literal["deliver", "push_fix"]:
         return "push_fix" if state.pr_url else "deliver"
 
     def after_deliver(self, state: State) -> Literal["await_review", "finish"]:
@@ -536,9 +679,12 @@ class Factory:
         graph.add_node("po", self.po)
         graph.add_node("approve_spec", self.approve_spec)
         graph.add_node("prepare", self.prepare)
+        graph.add_node("capture_before", self.capture_before)
         graph.add_node("worker", self.worker)
         graph.add_node("check", self.check)
+        graph.add_node("capture", self.capture)
         graph.add_node("qa", self.qa)
+        graph.add_node("approve_screen", self.approve_screen)
         graph.add_node("unresolved", self.unresolved)
         graph.add_node("deliver", self.deliver)
         graph.add_node("await_review", self.await_review)
@@ -552,10 +698,13 @@ class Factory:
         graph.add_edge(START, "po")
         graph.add_edge("po", "approve_spec")
         graph.add_conditional_edges("approve_spec", self.after_spec)
-        graph.add_edge("prepare", "worker")
+        graph.add_conditional_edges("prepare", self.after_prepare)
+        graph.add_edge("capture_before", "worker")
         graph.add_edge("worker", "check")
         graph.add_conditional_edges("check", self.after_check)
+        graph.add_conditional_edges("capture", self.after_capture)
         graph.add_conditional_edges("qa", self.after_qa)
+        graph.add_conditional_edges("approve_screen", self.after_screen)
         graph.add_conditional_edges("deliver", self.after_deliver)
         graph.add_conditional_edges("await_review", self.after_review)
         graph.add_edge("score", "decide")
