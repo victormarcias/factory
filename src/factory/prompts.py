@@ -26,6 +26,17 @@ build and a reviewer can check. Read the repo first. You only read.
 - What the ticket leaves open goes in `questions`. Do not guess.
 """
 
+PO_SCORES = """\
+You are the product owner. An automatic reviewer left findings on the pull
+request that builds the spec. Score each one. Read the repo first. You only
+read.
+
+- `score` is the severity, from 1 to 10. A finding that is wrong scores 1.
+- Set `changes_spec` when fixing the finding changes the approved spec: it goes
+  against a criterion, or asks for behavior that no criterion covers.
+- Answer every finding, with its number as `id`.
+"""
+
 WORKER = """\
 You are the developer. Build the spec in this repo.
 
@@ -107,12 +118,26 @@ def po_prompt(
     )
 
 
-def worker_prompt(request: str, spec: Spec, rules: str, feedback: str) -> str:
+def scores_prompt(spec: Spec, rules: str, findings: list[str], note: str) -> str:
+    numbered = [
+        f"<finding id={number}>\n{text}\n</finding>"
+        for number, text in enumerate(findings, 1)
+    ]
+    return join(PO_SCORES, rules, spec_text(spec), *numbered, note)
+
+
+def worker_prompt(
+    request: str, spec: Spec, rules: str, feedback: str, findings: list[str]
+) -> str:
     return join(
         WORKER,
         rules,
         section("ticket", request),
         spec_text(spec),
+        "The pull request is open and its review left findings. Fix them too."
+        if findings
+        else "",
+        section("review_findings", "\n\n".join(findings)),
         "The last round was rejected. The working tree has that attempt: fix it."
         if feedback
         else "",

@@ -1,4 +1,6 @@
+import json
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,7 +11,14 @@ from pydantic import BaseModel
 
 from factory.agent import Answer
 from factory.graph import Factory
-from factory.models import CriterionResult, Review, Spec, WorkerReport
+from factory.models import (
+    CriterionResult,
+    Review,
+    Score,
+    Scores,
+    Spec,
+    WorkerReport,
+)
 from factory.runs import Runs
 from factory.settings import Models, Settings
 
@@ -33,9 +42,140 @@ def make_spec(**changes: object) -> Spec:
     return Spec.model_validate({**values, **changes})
 
 
-def make_review(*, met: bool = True, weakened: bool = False) -> Review:
+def make_review(
+    *, met: bool = True, weakened: bool = False, criteria: int = 1
+) -> Review:
     result = CriterionResult(met=met, evidence="note.txt:1")
-    return Review(results=[result], tests_weakened=weakened, problems=[])
+    return Review(results=[result] * criteria, tests_weakened=weakened, problems=[])
+
+
+def make_scores(*values: int, changes_spec: bool = False) -> Scores:
+    return Scores(
+        scores=[
+            Score(id=number, score=value, changes_spec=changes_spec)
+            for number, value in enumerate(values, 1)
+        ]
+    )
+
+
+def guide(*findings: str, security: str = "") -> str:
+    """The main review, as PR Agent writes it."""
+    concern = (
+        f"<strong>Security concerns</strong><br><br>\n\n{security}"
+        if security
+        else "<strong>No security concerns identified</strong>"
+    )
+    entries = "".join(
+        "<details><summary><a href='https://example.com'>"
+        f"<strong>{name}</strong></a>\n\nAbout {name}\n</summary>\n\n"
+        "```python\n<strong></td></tr>\n```\n\n</details>\n\n"
+        for name in findings
+    )
+    focus = (
+        f"<strong>Recommended focus areas for review</strong><br><br>\n\n{entries}"
+        if findings
+        else "<strong>No major issues detected</strong>"
+    )
+    return (
+        "## PR Reviewer Guide 🔍\n\n<table>\n"
+        f"<tr><td>🔒&nbsp;{concern}</td></tr>\n"
+        f"<tr><td>⚡&nbsp;{focus}</td></tr>\n</table>"
+    )
+
+
+@dataclass
+class FakeClock:
+    """Time only passes when something sleeps."""
+
+    now: float = 0
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def time(self) -> float:
+        return self.now
+
+
+# A gh that records its calls and plays the reviews of reviews.json: one for
+# each new commit that the factory asks about.
+FAKE_GH = """
+import json, sys
+from pathlib import Path
+
+root = Path(ROOT)
+arguments = sys.argv[1:]
+with (root / "gh.log").open("a") as log:
+    print(*arguments, file=log)
+
+
+def load(name):
+    path = root / name
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def comment(body, when, kind="Bot", **more):
+    return {"user": {"type": kind}, "body": body, "updated_at": when, **more}
+
+
+def when(index):
+    return f"2026-01-0{index + 1}T00:00:00Z"
+
+
+reviews, seen, posted = load("reviews.json"), load("seen.json"), load("posted.json")
+if arguments[:2] == ["pr", "list"]:
+    print("[]")
+elif arguments[:2] == ["pr", "create"]:
+    print("https://example.com/pr/1")
+elif arguments[:2] == ["pr", "comment"]:
+    posted.append(comment(arguments[3].removeprefix("--body="), when(0), "User"))
+    (root / "posted.json").write_text(json.dumps(posted))
+elif arguments[:2] == ["run", "list"]:
+    commit = next(a for a in arguments if a.startswith("--commit="))[9:]
+    if commit not in seen:
+        seen.append(commit)
+        (root / "seen.json").write_text(json.dumps(seen))
+    index = seen.index(commit)
+    review = reviews[index] if index < len(reviews) else {"conclusion": None}
+    run = {
+        "status": "completed",
+        "conclusion": review.get("conclusion", "success"),
+        "createdAt": when(index),
+    }
+    print(json.dumps([run] if run["conclusion"] else []))
+else:
+    inline = "/pulls/" in arguments[-1]
+    found = [] if inline else list(posted)
+    for index, (commit, review) in enumerate(zip(seen, reviews)):
+        if inline:
+            found += [
+                comment(
+                    f"**Suggestion:** {text}",
+                    when(index),
+                    path="note.txt",
+                    original_line=1,
+                    original_commit_id=commit,
+                )
+                for text in review.get("inline", [])
+            ]
+        elif "guide" in review:
+            found.append(comment(review["guide"], when(index)))
+            found.append(comment(review["guide"] + " person", when(index), "User"))
+    print(json.dumps([found]))
+"""
+
+
+def set_reviews(root: Path, *reviews: dict[str, object]) -> None:
+    (root / "reviews.json").write_text(json.dumps(reviews))
+
+
+def add_pr_agent(root: Path) -> None:
+    repo = root / "app"
+    workflows = repo / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "review.yml").write_text("  - uses: the-pr-agent/pr-agent@v1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "Review")
+    git(repo, "push", "-q")
 
 
 @dataclass
@@ -46,6 +186,7 @@ class FakeAgent:
     texts: list[str] = field(default_factory=lambda: ["ok"])
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    scores: list[Scores] = field(default_factory=list[Scores])
 
     def __call__[T: BaseModel](
         self,
@@ -59,7 +200,9 @@ class FakeAgent:
     ) -> Answer[T]:
         self.calls.append((model, prompt))
         value: BaseModel
-        if model == "po":
+        if schema is Scores:
+            value = self.scores.pop(0)
+        elif model == "po":
             value = self.specs.pop(0)
         elif model == "worker":
             (folder / "note.txt").write_text(self.texts.pop(0))
@@ -74,7 +217,7 @@ class FakeAgent:
 
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Two repos with a remote each, and a gh that only records its calls."""
+    """Two repos with a remote each, and a fake gh."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     (tmp_path / "gitconfig").write_text("[user]\nname = Test\nemail = test@example.com")
@@ -90,11 +233,8 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     programs = tmp_path / "bin"
     programs.mkdir()
     gh = programs / "gh"
-    gh.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$*" >> "{tmp_path}/gh.log"\n'
-        '[ "$2" = list ] && echo "[]" || echo https://example.com/pr/1\n'
-    )
+    script = FAKE_GH.replace("ROOT", repr(str(tmp_path)))
+    gh.write_text(f"#!{sys.executable}\n{script}")
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", str(programs), prepend=":")
     return tmp_path
@@ -109,6 +249,8 @@ def make_runs(root: Path) -> Callable[..., Runs]:
             max_rounds=max_rounds,
             models=Models(po="po", worker="worker", qa="qa"),
         )
-        return Runs(Factory(settings, root, agent), InMemorySaver())
+        clock = FakeClock()
+        factory = Factory(settings, root, agent, clock.sleep, clock.time)
+        return Runs(factory, InMemorySaver())
 
     return make

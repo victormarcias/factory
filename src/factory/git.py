@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import NotRequired, TypedDict, cast
 
 from factory.errors import FactoryError
 from factory.process import Result, run
@@ -12,6 +12,27 @@ BRANCH_PREFIX = "feature/"
 # Gitflow branches that never are the base of a change
 TEMPORARY_PREFIXES = (BRANCH_PREFIX, "release/", "hotfix/")
 SAFE_ENV_SUFFIXES = (".example", ".sample", ".template")
+
+
+class WorkflowRun(TypedDict):
+    status: str
+    conclusion: str
+    createdAt: str
+
+
+class User(TypedDict):
+    type: str
+
+
+class Comment(TypedDict):
+    """A comment of a pull request. The last fields belong to the inline ones."""
+
+    user: User
+    body: str
+    updated_at: str
+    path: NotRequired[str]
+    original_line: NotRequired[int | None]
+    original_commit_id: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -77,6 +98,33 @@ class Repo:
         )
         return created.splitlines()[-1]
 
+    def workflow_runs(self, workflow: str, commit: str) -> list[WorkflowRun]:
+        found = self.gh(
+            "run",
+            "list",
+            f"--workflow={workflow}",
+            f"--commit={commit}",
+            "--json",
+            "status,conclusion,createdAt",
+        )
+        return cast(list[WorkflowRun], json.loads(found or "[]"))
+
+    def issue_comments(self, number: str) -> list[Comment]:
+        return self.comments(f"issues/{number}/comments")
+
+    def review_comments(self, number: str) -> list[Comment]:
+        return self.comments(f"pulls/{number}/comments")
+
+    def comments(self, endpoint: str) -> list[Comment]:
+        found = self.gh(
+            "api", "--paginate", "--slurp", f"repos/{{owner}}/{{repo}}/{endpoint}"
+        )
+        pages = cast(list[list[Comment]], json.loads(found or "[]"))
+        return [comment for page in pages for comment in page]
+
+    def comment(self, url: str, body: str) -> None:
+        self.gh("pr", "comment", url, f"--body={body}")
+
     def gh(self, *arguments: str) -> str:
         try:
             result = run(["gh", *arguments], self.path)
@@ -113,8 +161,16 @@ class RunBranch:
         return [name for name in output.split("\0") if name]
 
     def staged_diff(self) -> str:
+        """The whole change against the base, committed or only staged."""
         self.verify()
-        return self.repo.git("diff", "--cached", "--no-ext-diff", "--no-color").output
+        return self.repo.git(
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-color",
+            "--merge-base",
+            f"origin/{self.base}",
+        ).output
 
     def run_commit_hook(self) -> Result:
         self.verify()
@@ -135,19 +191,32 @@ class RunBranch:
         self.repo.git("push", "origin", refspec)
 
     def deliver(self, title: str, body: str) -> str:
-        """Commits, pushes, opens the pull request and returns to the base."""
+        """Commits, pushes and opens the pull request."""
         self.commit(title)
         self.push()
-        url = self.repo.open_pull_request(self.base, self.branch, f"🤖 {title}", body)
-        self.repo.git("switch", self.base)
-        return url
+        return self.repo.open_pull_request(self.base, self.branch, f"🤖 {title}", body)
 
-    def abandon(self, message: str) -> None:
-        """Stashes the work and returns to the base."""
+    def head(self) -> str:
+        self.verify()
+        return self.repo.git("rev-parse", "HEAD").output.strip()
+
+    def leave(self) -> None:
+        """Returns to the base."""
+        self.verify()
+        self.repo.git("switch", self.base)
+
+    def abandon(self, message: str, pushed: str = "") -> None:
+        """Stashes the work and returns to the base.
+
+        `pushed` is the last commit of the pull request: a later one that never
+        got there is unfinished work, and goes to the stash too.
+        """
+        if pushed and self.head() != pushed:
+            self.repo.git("reset", "--soft", pushed)
         self.verify()
         if self.repo.git("status", "--porcelain").output.strip():
             self.repo.git("stash", "push", "--include-untracked", "-m", message)
-        self.repo.git("switch", self.base)
+        self.leave()
 
 
 def secret_files(names: list[str]) -> list[str]:

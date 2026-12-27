@@ -72,6 +72,7 @@ def test_the_limit_asks_and_more_rounds_continue(make_runs: MakeRuns) -> None:
     start(runs)
     stopped = runs.resume("DEV-1", "approve", "", 1)
     assert stopped["waiting_for"] == "limit"
+    assert stopped["actions"] == ["more", "respec", "abandon"]
     assert stopped["rounds"] == 5
     assert agent.count("worker") == 5
 
