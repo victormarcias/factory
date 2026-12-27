@@ -31,6 +31,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           config.model: "deepseek/deepseek-v4-flash"
           config.fallback_models: '["deepseek/deepseek-v4-pro"]'
+          # A line of the pull request's description chooses the effort
+          config.reasoning_effort: >-
+            ${{ contains(github.event.pull_request.body || github.event.issue.body, 'Review effort: low') && 'low'
+            || contains(github.event.pull_request.body || github.event.issue.body, 'Review effort: high') && 'high'
+            || 'medium' }}
           DEEPSEEK.KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize"]'
           pr_reviewer.num_max_findings: "100"

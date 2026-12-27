@@ -129,20 +129,18 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     add_pr_agent(root)
     set_reviews(root, {"guide": guide("Bug")}, {"guide": guide()})
     agent = FakeAgent(
-        texts=["bad", "ok 1", "ok 2"],
+        texts=["bad", "half", "ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
         scores=[make_scores(5)],
+        blocks=["", "No permission"],
     )
     runs, facts = collect(make_runs(agent))
 
     with serving(runs) as page:
-        review = page.pause("review")
-        [finding] = review["pause"]["findings"]
-        assert "About Bug" in finding["text"]
-        assert "score 5/10" in finding["happened"]
-        assert finding["fix"]
-        assert finding["leave"]
-        page.answer(review, "decide", accept=[finding["id"]], reject=[])
+        blocked = page.pause("blocked")
+        assert "No permission" in blocked["pause"]["happened"]
+        assert blocked["pause"]["note"] is True
+        page.answer(blocked, "continue", note="Skip it")
 
         last = page.state(ended)
 
@@ -154,6 +152,7 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
         "Worker",
         "Checks",
         "Tester",
+        "Reviewer",
         "PR",
     }
     assert all(step["time"] > 0 for step in last["steps"])
@@ -165,14 +164,16 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     assert "+bad" in first["Changes in this round"]
     second = detail(last, "Round 2")
     assert "`grep -q ok note.txt` failed" in second["Why this round"]
-    assert "-bad" in second["Changes in this round"]
+    assert "The user answered: Skip it" in second["Why this round"]
+    assert "-half" in second["Changes in this round"]
     assert "+ok 1" in second["Changes in this round"]
 
     assert [fact["fact"] for fact in facts] == [
         "spec_approved",
         "rejected",
-        "pull_request",
+        "stopped",
         "decision",
+        "pull_request",
     ]
     assert facts[1]["round"] == 1
     assert git(root / "app.git", "show", "feature/dev-1:note.txt") == "ok 2"
@@ -241,7 +242,7 @@ def test_answers_from_elsewhere_or_out_of_place_are_refused(
         assert no_origin.status == 403
         for reply in (
             {"pause": number, "action": "approve"},
-            {"pause": number, "action": "decide"},
+            {"pause": number, "action": "continue"},
             {"pause": number, "action": "revise"},
             {"pause": number, "action": "retry", "rounds": 2},
         ):
@@ -348,9 +349,7 @@ def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    add_pr_agent(root)
-    set_reviews(root, {"guide": guide("Bug")})
-    agent = FakeAgent(scores=[make_scores(5)])
+    agent = FakeAgent(texts=["half", "ok"], blocks=["No permission"])
     run = command_line(root, make_runs(agent), agent, monkeypatch)
     urls: queue.Queue[str] = queue.Queue()
     monkeypatch.setattr(cli, "log", urls.put)
@@ -359,23 +358,23 @@ def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
     pool = ThreadPoolExecutor(max_workers=1)
     result = pool.submit(run, "resume", "dev-1", "approve")
     page = Page(urls.get(timeout=30).removeprefix("Dashboard: "), result)
-    review = page.pause("review")
+    blocked = page.pause("blocked")
 
     for arguments in (("resume", "dev-1", "abandon"), ("retry", "dev-1")):
         with pytest.raises(FactoryError, match=page.url):
             run(*arguments)
-    assert run("status", "dev-1")["waiting_for"] == "review"
+    assert run("status", "dev-1")["waiting_for"] == "worker"
 
-    [finding] = review["pause"]["findings"]
-    page.answer(review, "decide", accept=[], reject=[finding["id"]])
+    page.answer(blocked, "continue")
     page.state(ended)
     assert result.result(timeout=30)["status"] == "delivered"
     pool.shutdown()
     facts = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [fact["fact"] for fact in facts] == [
         "spec_approved",
-        "pull_request",
+        "stopped",
         "decision",
+        "pull_request",
     ]
     steps = Journal(root / "data" / "runs.sqlite").steps("DEV-1")
     assert steps[-1]["title"] == "Ready to review"
@@ -452,6 +451,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         '["Spec", "in"]',
         '["Checks", "data"]',
         '["Tester", "client"]',
+        '["Reviewer", "logic"]',
         '["PR", "out"]',
         "prefers-color-scheme: dark",
         # Only the steps of the chosen stage

@@ -7,7 +7,7 @@ from pathlib import Path
 from factory.errors import FactoryError
 from factory.git import Comment, Repo
 
-REVIEW_TIMEOUT = 10 * 60
+REVIEW_TIMEOUT = 15 * 60
 POLL_SECONDS = 15
 USES_PR_AGENT = re.compile(
     r"^\s*(?:-\s*)?uses:\s*\S*pr-agent", re.MULTILINE | re.IGNORECASE
@@ -136,5 +136,8 @@ def wait_for_review(
             if findings is not None:
                 return findings
         if clock() >= deadline:
-            raise FactoryError("The PR Agent review did not arrive in 10 minutes.")
+            minutes = REVIEW_TIMEOUT // 60
+            raise FactoryError(
+                f"The PR Agent review did not arrive in {minutes} minutes."
+            )
         sleep(POLL_SECONDS)

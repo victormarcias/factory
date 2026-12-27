@@ -48,6 +48,21 @@ You are the developer. Build the spec in this repo.
 - You can only run the commands of the spec. Run them before you finish.
 - The working tree may hold an earlier attempt: reuse or replace it.
 - Git is not available: leave the changes in the working tree.
+- When something that only the user can solve stops the work, like a denied
+  permission, say in `blocked` what it is and what you need. Finish the rest
+  first. A failing test or a hard problem is yours to solve, never a block.
+"""
+
+REVIEWER = """\
+You are the reviewer. The change is approved, and an automatic reviewer reads
+its pull request next. Choose the effort of that review from the spec and the
+diff. You only read.
+
+- `low`: a small or mechanical change, docs, tests, or logic that is easy to
+  follow.
+- `high`: a change that can lose data, open a security hole, or break
+  concurrency, money or a public contract, or logic that is hard to follow.
+- The size alone is not a reason for `high`. In doubt, choose `low`.
 """
 
 TESTER = """\
@@ -145,12 +160,22 @@ def worker_prompt(
     )
 
 
-def tester_prompt(spec: Spec, rules: str, diff: str) -> str:
+def diff_text(diff: str) -> str:
     cut = len(diff) > DIFF_LIMIT
+    return join(
+        section("diff", diff[:DIFF_LIMIT]),
+        "The diff is cut. Read the changed files in the repo." if cut else "",
+    )
+
+
+def tester_prompt(spec: Spec, rules: str, diff: str) -> str:
     return join(
         TESTER + (TESTER_PROTOTYPE if spec.mode == "prototype" else ""),
         rules,
         spec_text(spec),
-        section("diff", diff[:DIFF_LIMIT]),
-        "The diff is cut. Read the changed files in the repo." if cut else "",
+        diff_text(diff),
     )
+
+
+def reviewer_prompt(spec: Spec, diff: str) -> str:
+    return join(REVIEWER, spec_text(spec), diff_text(diff))

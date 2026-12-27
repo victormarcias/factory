@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a pull request with an analyst, a worker and a tester agent that iterate up to 5 rounds, while the user approves the spec in the chat and decides the rest on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker, a tester and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -65,8 +65,9 @@ the ticket, in short lines:
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
 
-After the approval, the user answers every pause on the page: the findings of
-the review and a failed step.
+After the approval, the user answers every pause on the page: a blocked worker
+and a failed step. When a `stopped` fact arrives, show its reason in the chat
+with the URL of the page. The factory decides on the findings of the review.
 
 ## The result
 
@@ -86,11 +87,11 @@ The last line is a JSON object with a `status`.
 
 `resume` and `retry` answer a run only when its process is gone, and serve the
 page again. Run `retry <ticket>` for a `stopped` run. For one that is `waiting`
-for the review, show what `status` returns and ask with a multiple-choice
-question, offering only what `actions` lists:
-`resume <ticket> decide --accept <ids> --reject <ids>`, with every finding in
-one of the two lists, or `abandon`.
+for the worker, show the `reason` that `status` returns and ask with a
+multiple-choice question, offering only what `actions` lists:
+`resume <ticket> continue --note "<answer>"`, or `abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
-pull request. Only the user approves a spec, decides on a finding or abandons.
+pull request. Only the user approves a spec, answers a blocked worker or
+abandons.
 Comments on the ticket start with 🤖.

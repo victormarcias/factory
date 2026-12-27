@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
 
 import pytest
 from conftest import (
@@ -10,13 +9,15 @@ from conftest import (
     guide,
     make_review,
     make_scores,
+    make_spec,
     set_reviews,
 )
 from pydantic import ValidationError
 
 from factory.errors import FactoryError
 from factory.git import Comment
-from factory.models import Finding, Review, Score
+from factory.graph import pull_request_body
+from factory.models import Review, ReviewPlan, Score
 from factory.review import (
     guide_findings,
     pr_agent_workflows,
@@ -24,6 +25,7 @@ from factory.review import (
     table_findings,
 )
 from factory.runs import Runs
+from factory.settings import ROOT
 
 type MakeRuns = Callable[..., Runs]
 
@@ -72,6 +74,7 @@ def test_without_pr_agent_nothing_waits(root: Path, make_runs: MakeRuns) -> None
     assert current_branch(root) == "main"
     assert len(agent.calls) == 3
     assert "run list" not in gh_log(root)
+    assert "Review effort" not in gh_log(root)
 
 
 def test_a_review_without_findings_ends_the_run(
@@ -81,7 +84,7 @@ def test_a_review_without_findings_ends_the_run(
     agent = FakeAgent()
     assert deliver(make_runs(agent))["status"] == "delivered"
     assert current_branch(root) == "main"
-    assert len(agent.calls) == 3
+    assert len(agent.calls) == 4
     head = git(root / "app.git", "rev-parse", "feature/dev-1")
     assert f"--workflow=review.yml --commit={head}" in gh_log(root)
 
@@ -105,12 +108,12 @@ def test_a_missing_review_stops_and_can_be_retried(
         deliver(runs)
     assert runs.report("DEV-1")["step"] == "await_review"
     assert current_branch(root) == "feature/dev-1"
-    # Only a missing review is waited for, and for 10 minutes
-    assert runs.factory.clock() == (0 if message == "review failed" else 600)
+    # Only a missing review is waited for, and for 15 minutes
+    assert runs.factory.clock() == (0 if message == "review failed" else 900)
 
     set_reviews(root, CLEAN)
     assert runs.retry("DEV-1")["status"] == "delivered"
-    assert len(agent.calls) == 3
+    assert len(agent.calls) == 4
     assert gh_log(root).count("pr create") == 1
 
 
@@ -161,30 +164,51 @@ def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> No
         ("Spec", None),
         ("WorkerReport", ["grep -q ok note.txt"]),
         ("Review", None),
+        ("ReviewPlan", None),
         ("Scores", None),
     ]
-    roles = ["analyst", "worker", "tester", "analyst"]
+    roles = ["analyst", "worker", "tester", "reviewer", "analyst"]
     assert [model for model, _ in agent.calls] == roles
-    openings = ["analyst", "developer", "tester", "analyst"]
+    openings = ["analyst", "developer", "tester", "reviewer", "analyst"]
     for (_, prompt), opening in zip(agent.calls, openings, strict=True):
         assert prompt.startswith(f"You are the {opening}.")
 
 
-def test_the_review_of_an_older_commit_does_not_count(
+def test_the_reviewer_chooses_the_effort_of_the_review(
     root: Path, make_runs: MakeRuns
 ) -> None:
-    # The fix gets a successful run, but no review of its own
-    set_reviews(root, ONE, {})
+    set_reviews(root, CLEAN)
+    agent = FakeAgent()
+    deliver(make_runs(agent))
+    assert "Ticket: DEV-1\nReview effort: high" in gh_log(root)
+    [prompt] = prompts_of(agent, "reviewer")
+    assert "note.txt says ok" in prompt
+    assert "+ok" in prompt
+
+
+def test_the_workflow_reads_the_effort_that_the_factory_writes() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "pr_agent.yml").read_text()
+    for effort in ("low", "high"):
+        plan = ReviewPlan.model_validate({"effort": effort, "reason": "Why"})
+        body = pull_request_body("DEV-1", make_spec(), effort=plan.effort)
+        assert f"'{body.splitlines()[-1]}') && '{effort}'" in workflow
+
+
+def test_a_fix_does_not_wait_for_another_review(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE, {"conclusion": "failure"})
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
         scores=[make_scores(8)],
     )
-    runs = make_runs(agent)
-    with pytest.raises(FactoryError, match="did not arrive"):
-        deliver(runs)
-    assert runs.report("DEV-1")["step"] == "await_review"
+    result = deliver(make_runs(agent))
+    assert result["status"] == "delivered"
     assert remote_note(root) == "ok 2"
+    assert gh_log(root).count("run list") == 1
+    # The effort is chosen once
+    assert agent.count("reviewer") == 1
 
 
 def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
@@ -214,91 +238,35 @@ def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
     assert read_findings([comment("User", guide())], [], "new", since) is None
 
 
-@pytest.mark.parametrize(("value", "changes"), [(5, False), (6, False), (2, True)])
-def test_the_user_decides(
-    root: Path, make_runs: MakeRuns, value: int, changes: bool
-) -> None:
-    set_reviews(root, ONE)
-    agent = FakeAgent(scores=[make_scores(value, changes_spec=changes)])
-    result = deliver(make_runs(agent))
-    assert result["waiting_for"] == "review"
-    assert result["actions"] == ["decide", "abandon"]
-    [finding] = cast(list[dict[str, object]], result["findings"])
-    assert finding["score"] == value
-    assert finding["changes_spec"] is changes
-    assert "About Bug" in str(finding["text"])
-    assert current_branch(root) == "feature/dev-1"
-
-
-@pytest.mark.parametrize("value", [1, 9])
-def test_a_security_finding_is_decided_by_the_user(
-    root: Path, make_runs: MakeRuns, value: int
-) -> None:
-    set_reviews(root, {"guide": guide(security="Token in the log")})
-    agent = FakeAgent(scores=[make_scores(value)])
-    result = deliver(make_runs(agent))
-    assert result["waiting_for"] == "review"
-    [finding] = cast(list[dict[str, object]], result["findings"])
-    assert "Token in the log" in str(finding["text"])
-
-
 @pytest.mark.parametrize(
-    ("text", "security"),
+    ("review", "value", "changes", "fixed"),
     [
-        ("Security concerns:\nToken in the log", True),
-        ("a.py:3\n**Suggestion:** Escape it [security, importance: 8]", True),
-        ("a.py:3\n**Possible Security Issue**\n\nThe token leaks.", True),
-        ("a.py:3\n**Possible Issue**\n\nThe security test fails.", False),
+        (ONE, 4, False, False),
+        (ONE, 5, False, True),
+        # Only the user changes the approved spec
+        (ONE, 9, True, False),
+        ({"guide": guide(security="Token in the log")}, 4, False, False),
+        ({"guide": guide(security="Token in the log")}, 9, False, True),
     ],
 )
-def test_security_findings_are_told_apart(text: str, security: bool) -> None:
-    assert Finding(id=1, text=text).about_security is security
-
-
-def test_each_finding_is_accepted_or_rejected(root: Path, make_runs: MakeRuns) -> None:
-    set_reviews(root, {"guide": guide("Bug", "Leak")}, CLEAN)
+def test_the_factory_decides_on_every_finding(
+    root: Path,
+    make_runs: MakeRuns,
+    review: dict[str, object],
+    value: int,
+    changes: bool,
+    fixed: bool,
+) -> None:
+    set_reviews(root, review)
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(5, 6)],
+        scores=[make_scores(value, changes_spec=changes)],
     )
-    runs = make_runs(agent)
-    deliver(runs)
-    wrong: list[tuple[list[int], list[int]]] = [
-        ([1], []),
-        ([1, 2], [2]),
-        ([1], [3]),
-    ]
-    for accept, reject in wrong:
-        with pytest.raises(FactoryError, match="once"):
-            runs.resume("DEV-1", "decide", "", accept, reject)
-
-    result = runs.resume("DEV-1", "decide", "", [1], [2])
-    assert result["status"] == "delivered"
-    worker = prompts_of(agent, "worker")[1]
-    assert "About Bug" in worker
-    assert "About Leak" not in worker
-    assert "not fixed (score 6/10)" in gh_log(root)
-    assert "score 5/10" not in gh_log(root)
-
-
-def test_an_accepted_spec_change_becomes_a_criterion(
-    root: Path, make_runs: MakeRuns
-) -> None:
-    set_reviews(root, ONE, CLEAN)
-    agent = FakeAgent(
-        texts=["ok 1", "ok 2"],
-        reviews=[make_review(), make_review(criteria=2)],
-        scores=[make_scores(9, changes_spec=True)],
-    )
-    runs = make_runs(agent)
-    deliver(runs)
-    result = runs.resume("DEV-1", "decide", "", [1])
-    assert result["status"] == "delivered"
-    for _, prompt in agent.calls[-2:]:
-        assert "The review finding is resolved:" in prompt
-    # The analyst wrote the spec once, and only scored afterwards
-    assert agent.count("analyst") == 2
+    assert deliver(make_runs(agent))["status"] == "delivered"
+    assert remote_note(root) == ("ok 2" if fixed else "ok 1")
+    assert ("Review finding not fixed" in gh_log(root)) is not fixed
+    assert ("its fix changes the spec" in gh_log(root)) is changes
 
 
 @pytest.mark.parametrize(
@@ -346,24 +314,6 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
 
 
-def test_the_third_review_is_only_noted(root: Path, make_runs: MakeRuns) -> None:
-    set_reviews(root, ONE, ONE, {"guide": guide("Last", security="Open door")})
-    agent = FakeAgent(
-        texts=["ok 1", "ok 2", "ok 3"],
-        reviews=[make_review(), make_review(), make_review()],
-        scores=[make_scores(8), make_scores(8)],
-    )
-    result = deliver(make_runs(agent))
-    assert result["status"] == "delivered"
-    assert agent.count("worker") == 3
-    assert agent.count("analyst") == 3
-    assert remote_note(root) == "ok 3"
-    assert "🤖 Review finding left pending:" in gh_log(root)
-    assert "About Last" in gh_log(root)
-    assert "Open door" in gh_log(root)
-    assert current_branch(root) == "main"
-
-
 def test_every_finding_needs_a_score(root: Path, make_runs: MakeRuns) -> None:
     set_reviews(root, {"guide": guide("Bug", "Leak")})
     agent = FakeAgent(scores=[make_scores(1), make_scores(1)])
@@ -380,7 +330,7 @@ def test_a_score_out_of_range_is_refused(value: int) -> None:
         Score(id=1, score=value, changes_spec=False)
 
 
-@pytest.mark.parametrize("stage", ["decision", "stopped", "push"])
+@pytest.mark.parametrize("stage", ["blocked", "stopped", "push"])
 def test_abandoning_leaves_the_pull_request_open(
     root: Path, make_runs: MakeRuns, stage: str
 ) -> None:
@@ -388,7 +338,8 @@ def test_abandoning_leaves_the_pull_request_open(
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(5 if stage == "decision" else 8)],
+        scores=[make_scores(8)],
+        blocks=["", "No permission"] if stage == "blocked" else [],
     )
     runs = make_runs(agent, max_rounds=1)
     if stage == "push":
@@ -411,7 +362,7 @@ def test_abandoning_leaves_the_pull_request_open(
     assert current_branch(root) == "main"
     assert remote_note(root) == "ok 1"
     assert "pr close" not in gh_log(root)
-    if stage == "push":
+    if stage != "stopped":
         assert git(root / "app", "show", "stash@{0}:note.txt") == "ok 2"
 
 

@@ -218,9 +218,17 @@
         background: var(--client-bg);
         color: var(--fg);
       }
-      .choice button.selected {
-        background: var(--client);
-        color: var(--bg);
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 72px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+        resize: vertical;
       }
       .choice button:disabled {
         opacity: 0.4;
@@ -257,6 +265,7 @@
         ["Worker", "logic"],
         ["Checks", "data"],
         ["Tester", "client"],
+        ["Reviewer", "logic"],
         ["PR", "out"],
       ];
       const byId = (id) => document.getElementById(id);
@@ -365,15 +374,8 @@
         return box;
       }
 
-      function select(row, node) {
-        for (const other of row.querySelectorAll("button")) {
-          other.classList.toggle("selected", other === node);
-        }
-      }
-
       async function send(reply, message) {
         const buttons = byId("pause").querySelectorAll("button");
-        const disabled = [...buttons].map((node) => node.disabled);
         buttons.forEach((node) => {
           node.disabled = true;
         });
@@ -384,8 +386,8 @@
         });
         if (response.ok) return;
         message.textContent = (await response.json()).message;
-        buttons.forEach((node, index) => {
-          node.disabled = disabled[index];
+        buttons.forEach((node) => {
+          node.disabled = false;
         });
       }
 
@@ -394,21 +396,11 @@
         panel.replaceChildren();
         panel.hidden = !pause;
         if (!pause) return;
-        const reply = {
-          pause: pause.id,
-          action: "",
-          accept: [],
-          reject: [],
-        };
         const message = element("div", "", "muted");
         const actions = element("div", "", "choices");
-        let main = null;
-
-        function refresh() {
-          if (!main) return;
-          const chosen = reply.accept.length + reply.reject.length;
-          main.disabled = chosen !== pause.findings.length;
-        }
+        const note = element("textarea");
+        note.setAttribute("aria-label", "Your answer");
+        note.placeholder = "What the worker has to know (optional)";
 
         panel.append(
           element("h3", "What happened"),
@@ -417,38 +409,14 @@
           element("div", pause.changes),
         );
 
-        pause.findings.forEach((finding) => {
-          const row = element("div", "", "choices");
-          const choose = (list, other) => (event) => {
-            reply[other] = reply[other].filter((id) => id !== finding.id);
-            if (!reply[list].includes(finding.id)) reply[list].push(finding.id);
-            select(row, event.target);
-            refresh();
-          };
-          row.append(
-            button("Fix", finding.fix, choose("accept", "reject")),
-            button("Leave", finding.leave, choose("reject", "accept")),
-          );
-          panel.append(
-            element("h3", "Finding " + finding.id),
-            element("div", finding.happened),
-            element("pre", finding.text),
-            row,
-          );
-        });
+        if (pause.note) panel.append(element("h3", "Your answer"), note);
 
-        pause.actions.forEach((action) => {
-          const box = button(action.label, action.effect, () => {
-            reply.action = action.action;
-            send(reply, message);
-          });
-          if (action.action === "decide") {
-            main = box.querySelector("button");
-          }
-          actions.append(box);
+        pause.actions.forEach(({ action, label, effect }) => {
+          const answer = () =>
+            send({ pause: pause.id, action, note: note.value }, message);
+          actions.append(button(label, effect, answer));
         });
         panel.append(actions, message);
-        refresh();
       }
 
       function confetti() {

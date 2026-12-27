@@ -1,7 +1,7 @@
 # factory
 
-Turns a ticket into a pull request with three agents: analyst, worker and
-tester. The flow is a LangGraph graph in `src/factory/graph.py`.
+Turns a ticket into a pull request with four agents: analyst, worker, tester
+and reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
   `cli.py` prints the result as the last JSON line. `review.py` reads the PR
@@ -14,6 +14,8 @@ tester. The flow is a LangGraph graph in `src/factory/graph.py`.
   its facts, one JSON line each.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
+- `graph.py` writes the effort of the review in the pull request, and
+  `.github/workflows/pr_agent.yml` looks for that exact text.
 - The agents never get Git, network tools or commands outside the spec. A
   change to their permissions needs the user's approval.
 - The factory pushes only the `feature/*` branch that the run created. It never

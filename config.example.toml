@@ -19,3 +19,4 @@ command_timeout_minutes = 15
 analyst = "opus"
 worker = "sonnet"
 tester = "opus"
+reviewer = "sonnet"

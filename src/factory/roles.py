@@ -5,7 +5,7 @@ from pathlib import Path
 
 from factory import prompts
 from factory.agent import Agent, Answer
-from factory.models import Review, Scores, Spec, State, WorkerReport
+from factory.models import Review, ReviewPlan, Scores, Spec, State, WorkerReport
 from factory.settings import Settings, find_repo
 
 
@@ -89,4 +89,13 @@ class Roles:
             model=self.settings.models.tester,
             folder=folder,
             repo=repo,
+        )
+
+    def reviewer(self, state: State, diff: str) -> Answer[ReviewPlan]:
+        return self.agent(
+            prompts.reviewer_prompt(state.current_spec, diff),
+            ReviewPlan,
+            model=self.settings.models.reviewer,
+            folder=state.folder,
+            repo=Path(state.repo),
         )

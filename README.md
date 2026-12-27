@@ -1,17 +1,22 @@
 # factory
 
-Turns a ticket into a pull request with three agents.
+Turns a ticket into a reviewed pull request with four agents.
 
 ![Flow from the ticket to the reviewed pull request](docs/flow.svg)
 
 1. The analyst reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
 2. The user approves the spec in the chat, asks for changes or abandons it.
-3. The worker builds it on a `feature/<ticket>` branch.
+3. The worker builds it on a `feature/<ticket>` branch. When something that only
+   the user can solve stops it, the run pauses and asks.
 4. The checks run the commands of the spec and the commit hook. A failure goes
    back to the worker without calling the tester.
 5. The tester compares the diff with each criterion, and rejects weakened tests.
-6. An approved change is committed, pushed and opened as a pull request.
+6. The reviewer reads the spec and the diff, and chooses the effort of the PR
+   Agent review.
+7. The change is committed, pushed and opened as a pull request. The factory
+   waits for its review and fixes the findings.
+8. The user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
 
@@ -21,13 +26,14 @@ From the approval of the spec until the run ends, the program serves a page on
 `http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
 busy port stops the approval before anything starts.
 
-- The stages Spec, Worker, Checks, Tester and PR filter the steps. Each step
-  has its time and opens to show its detail: the spec, the files that a round
-  touched, why the round started and what changed in it.
+- The stages Spec, Worker, Checks, Tester, Reviewer and PR filter the steps.
+  Each step has its time and opens to show its detail: the spec, the files that
+  a round touched, why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
-- The later pauses are answered with buttons: the findings of the review and a
-  failed step, which can be retried or abandoned. Each question shows what
-  happened, what changes and what each option does.
+- The later pauses are answered with buttons: a blocked worker, which can go on
+  with a note from the user, and a failed step, which can be retried. Both can
+  be abandoned. Each question shows what happened, what changes and what each
+  option does.
 - The "PR" link opens the pull request in `linear.review`.
 - Confetti falls when the pull request is ready to review.
 
@@ -36,7 +42,8 @@ The server takes answers only from its own page.
 ## Round limit
 
 After 5 rejected rounds the run ends as `unresolved`, with the reason of the
-last rejection. It asks nothing, and the repo returns to the base branch.
+last rejection. It asks nothing, and the repo returns to the base branch. A
+round where the worker was blocked does not count.
 
 - Without a pull request, the work is committed, pushed and opened as a draft
   that says what is missing. Work that the commit hook rejects, or that has
@@ -48,26 +55,26 @@ last rejection. It asks nothing, and the repo returns to the base branch.
 ## Review
 
 In a repo where a workflow of `.github/workflows/` uses `pr-agent`, the run
-waits up to 10 minutes for the review of each pushed commit. A review that fails
+waits up to 15 minutes for the review of the pull request. A review that fails
 or does not arrive stops the run, and `retry` waits again.
 
-The analyst scores each finding of the review from 1 to 10. A security finding
-goes to the user at any score:
+The effort that the reviewer chose, `low` or `high`, goes in the description of
+the pull request as `Review effort: <effort>`. The workflow passes it to PR
+Agent in `config.reasoning_effort`, as
+[pr_agent.yml](.github/workflows/pr_agent.yml) does. Without that line, PR Agent
+uses its default, `medium`.
 
-| Finding                  | What happens                |
-| ------------------------ | --------------------------- |
-| About security           | The user accepts or rejects |
-| 7 or more                | The worker fixes it         |
-| 5 or 6                   | The user accepts or rejects |
-| Less than 5              | Noted on the pull request   |
-| Its fix changes the spec | The user accepts or rejects |
+The analyst scores each finding of the review from 1 to 10:
 
-- A rejected finding is noted on the pull request. An accepted spec change is
-  added to the criteria.
+| Finding                  | What happens              |
+| ------------------------ | ------------------------- |
+| 5 or more                | The worker fixes it       |
+| Less than 5              | Noted on the pull request |
+| Its fix changes the spec | Noted on the pull request |
+
 - A fix passes the checks and the tester, and is pushed to the same pull
   request. Its rounds count from zero.
-- A pull request gets 2 fixes at most. The findings of the next review are noted
-  on it as pending.
+- The run ends after the fix, without waiting for another review.
 - Abandoning leaves the pull request open and stashes the unfinished fix.
 
 ## Modes
@@ -113,7 +120,7 @@ dashboard. For a run whose process is no longer alive, these commands answer it
 and serve the dashboard again:
 
 ```bash
-uv run factory resume DEV-12 decide --accept 1 3 --reject 2
+uv run factory resume DEV-12 continue --note "Leave that file out"
 uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
 ```
