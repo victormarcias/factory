@@ -2,7 +2,6 @@ import argparse
 import json
 import queue
 import socket
-import threading
 from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
@@ -28,22 +27,10 @@ from factory import cli, dashboard
 from factory.dashboard import PAGE, PORT, Board, pr_link, serve_run
 from factory.errors import FactoryError
 from factory.journal import Journal
-from factory.models import Question
 from factory.runs import Runs, Work
 
 type MakeRuns = Callable[..., Runs]
 type State = dict[str, Any]
-
-QUESTION = Question.model_validate(
-    {
-        "question": "Which format?",
-        "context": "The ticket names none.",
-        "options": [
-            {"answer": "Plain", "effect": "A text file."},
-            {"answer": "Rich", "effect": "A table."},
-        ],
-    }
-)
 
 
 @dataclass
@@ -102,14 +89,15 @@ class Page:
 
 @contextmanager
 def serving(runs: Runs, prepare: Callable[[], Work] | None = None) -> Generator[Page]:
-    """A run in its own thread, on a free port."""
+    """An approved run in its own thread, on a free port."""
     urls: queue.Queue[str] = queue.Queue()
 
-    def first() -> Work:
-        return runs.new_run("dev-1", "Add a note", "app")
+    def approved() -> Work:
+        runs.start("dev-1", "Add a note", "app")
+        return runs.answer("dev-1", "approve")
 
     pool = ThreadPoolExecutor(max_workers=1)
-    result = pool.submit(serve_run, runs, "dev-1", prepare or first, urls.put, 0)
+    result = pool.submit(serve_run, runs, "dev-1", prepare or approved, urls.put, 0)
     yield Page(urls.get(timeout=30), result)
     result.result(timeout=30)
     pool.shutdown()
@@ -148,11 +136,6 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     runs, facts = collect(make_runs(agent))
 
     with serving(runs) as page:
-        spec = page.pause("spec")
-        assert spec["status"] == "waiting"
-        assert titles(spec) == ["Spec: Spec written"]
-        page.answer(spec, "approve")
-
         review = page.pause("review")
         [finding] = review["pause"]["findings"]
         assert "About Bug" in finding["text"]
@@ -196,36 +179,6 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     assert runs.factory.journal.steps("DEV-1") == last["steps"]
 
 
-def test_chosen_options_reach_the_po_as_the_note(make_runs: MakeRuns) -> None:
-    asked = make_spec(questions=[QUESTION.model_dump()])
-    agent = FakeAgent(specs=[asked, asked, make_spec()])
-    runs, facts = collect(make_runs(agent))
-
-    with serving(runs) as page:
-        spec = page.pause("spec")
-        [question] = spec["pause"]["questions"]
-        assert question["context"] == "The ticket names none."
-        assert question["options"][1] == {"answer": "Rich", "effect": "A table."}
-        pause = spec["pause"]
-        assert pause["happened"]
-        assert pause["changes"]
-        assert all(action["effect"] for action in pause["actions"])
-
-        # Options alone are enough
-        page.answer(spec, "revise", answers={"0": 1})
-        again = page.state(lambda s: bool(s["pause"]) and s["pause"]["id"] == 2)
-        assert "Which format?\nRich" in agent.calls[1][1]
-
-        page.answer(again, "revise", answers={"0": 0}, note="Keep it short")
-        third = page.state(lambda s: bool(s["pause"]) and s["pause"]["id"] == 3)
-        assert "Which format?\nPlain\n\nKeep it short" in agent.calls[2][1]
-
-        page.answer(third, "abandon")
-        assert page.state(ended)["status"] == "abandoned"
-
-    assert [fact["fact"] for fact in facts] == ["decision"] * 3
-
-
 def test_a_failed_step_is_retried_from_the_page(
     root: Path, make_runs: MakeRuns
 ) -> None:
@@ -235,7 +188,6 @@ def test_a_failed_step_is_retried_from_the_page(
     runs, facts = collect(make_runs(FakeAgent()))
 
     with serving(runs) as page:
-        page.answer(page.pause("spec"), "approve")
         stopped = page.pause("stopped")
         assert "git push failed" in stopped["pause"]["happened"]
         assert [a["action"] for a in stopped["pause"]["actions"]] == [
@@ -258,7 +210,6 @@ def test_a_failed_step_is_retried_from_the_page(
 def test_the_limit_reaches_the_page_as_unresolved(make_runs: MakeRuns) -> None:
     runs, facts = collect(make_runs(FakeAgent(texts=["bad"]), max_rounds=1))
     with serving(runs) as page:
-        page.answer(page.pause("spec"), "approve")
         last = page.state(ended)
     assert last["status"] == "unresolved"
     assert "failed" in last["reason"]
@@ -272,30 +223,32 @@ def test_the_limit_reaches_the_page_as_unresolved(make_runs: MakeRuns) -> None:
 
 
 def test_answers_from_elsewhere_or_out_of_place_are_refused(
-    make_runs: MakeRuns,
+    root: Path, make_runs: MakeRuns
 ) -> None:
+    hook = root / "app" / ".git" / "hooks" / "pre-push"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
     runs = make_runs(FakeAgent())
     with serving(runs) as page:
-        spec = page.pause("spec")
-        number = spec["pause"]["id"]
-        approve = {"pause": number, "action": "approve"}
-        assert page.post(approve, Origin="http://evil.example")[0] == 403
-        assert page.post(approve, Origin=f"http://localhost:{page.port}")[0] == 403
-        assert page.post(approve, Host="evil.example")[0] == 403
+        stopped = page.pause("stopped")
+        number = stopped["pause"]["id"]
+        retry = {"pause": number, "action": "retry"}
+        assert page.post(retry, Origin="http://evil.example")[0] == 403
+        assert page.post(retry, Origin=f"http://localhost:{page.port}")[0] == 403
+        assert page.post(retry, Host="evil.example")[0] == 403
         assert page.request("GET", "/events", headers={"Host": "a"}).status == 403
-        no_origin = page.request("POST", "/answer", json.dumps(approve))
+        no_origin = page.request("POST", "/answer", json.dumps(retry))
         assert no_origin.status == 403
         for reply in (
-            {"pause": number, "action": "retry"},
+            {"pause": number, "action": "approve"},
             {"pause": number, "action": "decide"},
             {"pause": number, "action": "revise"},
-            {"pause": number, "action": "revise", "answers": {"0": 0}},
-            {"pause": number, "action": "approve", "rounds": 2},
+            {"pause": number, "action": "retry", "rounds": 2},
         ):
             assert page.post(reply)[0] == 400, reply
-        assert page.post({"pause": number + 1, "action": "approve"})[0] == 409
-        assert runs.report("DEV-1")["waiting_for"] == "spec"
-        page.answer(spec, "abandon")
+        assert page.post({"pause": number + 1, "action": "retry"})[0] == 409
+        assert runs.report("DEV-1")["status"] == "stopped"
+        page.answer(stopped, "abandon")
         page.state(ended)
 
 
@@ -305,7 +258,6 @@ def test_the_server_listens_only_on_the_loopback(make_runs: MakeRuns) -> None:
         html = page.request("GET", "/")
         assert html.status == 200
         assert html.read() == PAGE.read_bytes()
-        page.answer(page.pause("spec"), "abandon")
         page.state(ended)
     with pytest.raises(OSError, match="refused"):
         page.request("GET", "/")
@@ -338,14 +290,12 @@ def test_a_busy_port_stops_before_any_agent(
     assert git(root / "app", "branch", "--list", "feature/*") == ""
 
 
-def test_the_command_line_serves_a_dead_run_and_refuses_a_second_one(
+def command_line(
     root: Path,
-    make_runs: MakeRuns,
+    runs: Runs,
+    agent: FakeAgent,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    agent = FakeAgent()
-    runs = make_runs(agent)
+) -> Callable[..., dict[str, object]]:
     monkeypatch.setenv("PROJECTS_ROOT", str(root))
     monkeypatch.setattr(cli, "load_settings", lambda: runs.factory.settings)
 
@@ -353,34 +303,81 @@ def test_the_command_line_serves_a_dead_run_and_refuses_a_second_one(
         return agent
 
     monkeypatch.setattr(cli, "CliAgent", cli_agent)
-    data = root / "data"
+    (root / "ticket.md").write_text("Add a note")
 
     def run(*arguments: str) -> dict[str, object]:
+        if arguments[0] == "start":
+            arguments += ("--repo", "app", "--file", str(root / "ticket.md"))
         options = cli.parser().parse_args(arguments)
-        return cli.execute(options, data, port=0)
+        return cli.execute(options, root / "data", port=0)
 
-    ticket = root / "ticket.md"
-    ticket.write_text("Add a note")
+    return run
+
+
+def test_the_spec_is_settled_without_a_page(
+    root: Path, make_runs: MakeRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = FakeAgent(specs=[make_spec(), make_spec()])
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
+    urls: list[str] = []
+    monkeypatch.setattr(cli, "log", urls.append)
+
+    assert run("start", "dev-1")["waiting_for"] == "spec"
+    assert run("resume", "dev-1", "revise", "--note", "Short")["status"] == "waiting"
+    assert "Short" in agent.calls[1][1]
+    assert run("resume", "dev-1", "abandon")["status"] == "abandoned"
+    assert not [line for line in urls if line.startswith("Dashboard:")]
+
+
+def test_a_failed_spec_is_retried_without_a_page(
+    root: Path, make_runs: MakeRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = FakeAgent(specs=[])
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
+
+    failed = run("start", "dev-1")
+    assert (failed["status"], failed["step"]) == ("stopped", "po")
+    assert failed["reason"]
+    agent.specs.append(make_spec())
+    assert run("retry", "dev-1")["waiting_for"] == "spec"
+
+
+def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
+    root: Path,
+    make_runs: MakeRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    add_pr_agent(root)
+    set_reviews(root, {"guide": guide("Bug")})
+    agent = FakeAgent(scores=[make_scores(5)])
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
     urls: queue.Queue[str] = queue.Queue()
     monkeypatch.setattr(cli, "log", urls.put)
-    start = ("start", "dev-1", "--repo", "app", "--file", str(ticket))
-    pool = ThreadPoolExecutor(max_workers=1)
-    result = pool.submit(run, *start)
-    page = Page(urls.get(timeout=30).removeprefix("Dashboard: "), result)
-    spec = page.pause("spec")
+    run("start", "dev-1")
 
-    for arguments in (("resume", "dev-1", "approve"), ("retry", "dev-1")):
+    pool = ThreadPoolExecutor(max_workers=1)
+    result = pool.submit(run, "resume", "dev-1", "approve")
+    page = Page(urls.get(timeout=30).removeprefix("Dashboard: "), result)
+    review = page.pause("review")
+
+    for arguments in (("resume", "dev-1", "abandon"), ("retry", "dev-1")):
         with pytest.raises(FactoryError, match=page.url):
             run(*arguments)
-    assert run("status", "dev-1")["waiting_for"] == "spec"
+    assert run("status", "dev-1")["waiting_for"] == "review"
 
-    page.answer(spec, "approve")
+    [finding] = review["pause"]["findings"]
+    page.answer(review, "decide", accept=[], reject=[finding["id"]])
     page.state(ended)
     assert result.result(timeout=30)["status"] == "delivered"
     pool.shutdown()
     facts = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [fact["fact"] for fact in facts] == ["spec_approved", "pull_request"]
-    steps = Journal(data / "runs.sqlite").steps("DEV-1")
+    assert [fact["fact"] for fact in facts] == [
+        "spec_approved",
+        "pull_request",
+        "decision",
+    ]
+    steps = Journal(root / "data" / "runs.sqlite").steps("DEV-1")
     assert steps[-1]["title"] == "Ready to review"
 
 
@@ -391,36 +388,14 @@ def test_a_resumed_run_is_served_again(make_runs: MakeRuns) -> None:
         assert page.state(ended)["status"] == "delivered"
 
 
-def test_the_run_has_an_id_before_its_first_step(make_runs: MakeRuns) -> None:
+def test_each_run_has_its_own_id(make_runs: MakeRuns) -> None:
     runs = make_runs(FakeAgent(specs=[make_spec(), make_spec()]))
-    write = threading.Event()
-
-    def prepare() -> Work:
-        work = runs.new_run("dev-1", "Add a note", "app")
-
-        def held() -> None:
-            assert write.wait(30)
-            work()
-
-        return held
-
-    ids: list[str] = []
-    for _ in range(2):
-        write.clear()
-        with serving(runs, prepare) as page:
-            early = page.state(lambda s: True)
-            assert early["steps"] == []
-            assert early["run"]
-            # A reload finds the same run, so the same saved view
-            reloaded = Page(page.url, page.result)
-            assert reloaded.state(lambda s: True)["run"] == early["run"]
-            write.set()
-            spec = page.pause("spec")
-            assert spec["run"] == early["run"]
-            page.answer(spec, "abandon")
-            page.state(ended)
-        ids.append(early["run"])
-    assert ids[0] != ids[1]
+    runs.start("dev-1", "Add a note", "app")
+    first = runs.journal.run_id("DEV-1")
+    assert first
+    runs.resume("dev-1", "abandon")
+    runs.start("dev-1", "Add a note", "app")
+    assert runs.journal.run_id("DEV-1") != first
 
 
 @pytest.mark.parametrize(

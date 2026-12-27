@@ -48,7 +48,7 @@
   <text class="s" x="346" y="123">writes the spec</text>
   <rect class="box client" x="630" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="100">User</text>
-  <text class="s" x="646" y="123">answers on the dashboard</text>
+  <text class="s" x="646" y="123">answers in the chat</text>
   <rect class="box out" x="930" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="100">Unresolved</text>
   <text class="s" x="946" y="123">draft or unchanged PR</text>

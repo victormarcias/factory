@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a pull request with a PO, a worker and a QA agent that iterate up to 5 rounds, while the user approves the spec and decides on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+description: Turn a Linear ticket into a pull request with a PO, a worker and a QA agent that iterate up to 5 rounds, while the user approves the spec in the chat and decides the rest on the run's page. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -8,23 +8,26 @@ metadata:
 
 # factory
 
-Run the flow of one ticket. The program does the work and serves a page where
-the user answers it; this skill reads the ticket, starts the run and records on
-the ticket what happens.
+Run the flow of one ticket. The program does the work; this skill reads the
+ticket, starts the run, settles the spec with the user in the chat and records
+on the ticket what happens. From the approval on, the user answers on the page
+that the program serves.
 
 Every command is `uv run --project "$PROJECTS_ROOT/factory" factory …`. Run
-`start`, `resume` and `retry` in the background: the process stays alive, also
-while it waits for the user, until the run ends.
+`start`, `resume` and `retry` in the background. `start` and `revise` end when
+the spec is written. `approve` stays alive, also while it waits for the user,
+until the run ends.
 
-Never write code, touch Git, open the pull request or answer a pause yourself,
-even when a run fails.
+Never write code, touch Git, open the pull request or decide a pause for the
+user, even when a run fails.
 
 ## Start
 
 1. Without a ticket id, ask for it. Without a Linear connector in the session,
    stop and say so.
-2. Run `status <ticket>`. If it is `waiting` or `stopped`, go to "A run without
-   a process". An error that says it has no run is the normal case.
+2. Run `status <ticket>`. A run that is `waiting` for its spec goes to "The
+   spec"; another `waiting` or `stopped` run goes to "A run without a
+   process". An error that says it has no run is the normal case.
 3. Read the ticket: title, description, comments and labels. The label of the
    `Repo` group is the repo. No label means a new prototype.
 4. Write the title, description and comments to
@@ -32,7 +35,22 @@ even when a run fails.
 5. Move the ticket to the team's "in progress" state.
 6. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
    for a prototype.
-7. Give the user the URL of the page, printed after `Dashboard:`.
+7. The last line is the result. A `waiting` run goes to "The spec".
+
+## The spec
+
+1. Show the spec of the result in the chat: summary, criteria, mode, path and
+   commands.
+2. Ask its open questions as multiple-choice questions, with their options.
+3. Discuss it with the user. Keep the changes, and call the PO only when the
+   user has no more of them.
+4. With changes, run `revise --note "<every change>"` once, with each question
+   next to its answer, and show the new spec.
+5. Without changes, ask with a multiple-choice question: `approve` or
+   `abandon`. Only the user approves.
+
+Both are `resume <ticket> <action>`. After `approve`, give the user the URL of
+the page, printed after `Dashboard:`.
 
 ## While it runs
 
@@ -47,8 +65,8 @@ the ticket, in short lines:
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
 
-The user answers every pause on the page: the spec, the findings of the review
-and a failed step.
+After the approval, the user answers every pause on the page: the findings of
+the review and a failed step.
 
 ## The result
 
@@ -67,13 +85,11 @@ The last line is a JSON object with a `status`.
 ## A run without a process
 
 `resume` and `retry` answer a run only when its process is gone, and serve the
-page again. Run `retry <ticket>` for a `stopped` run. For a `waiting` one, show
-what `status` returns and ask with a multiple-choice question, offering only
-what `actions` lists:
-
-- Spec: `resume <ticket> approve`, `revise --note "<change>"` or `abandon`.
-- Review: `resume <ticket> decide --accept <ids> --reject <ids>`, with every
-  finding in one of the two lists, or `abandon`.
+page again. Run `retry <ticket>` for a `stopped` run. For one that is `waiting`
+for the review, show what `status` returns and ask with a multiple-choice
+question, offering only what `actions` lists:
+`resume <ticket> decide --accept <ids> --reject <ids>`, with every finding in
+one of the two lists, or `abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
 pull request. Only the user approves a spec, decides on a finding or abandons.

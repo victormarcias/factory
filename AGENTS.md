@@ -6,8 +6,9 @@ flow is a LangGraph graph in `src/factory/graph.py`.
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
   `cli.py` prints the result as the last JSON line. `review.py` reads the PR
   Agent review.
-- `dashboard.py` serves `page.html` on the loopback interface and takes the
-  answers of the pauses. `journal.py` keeps the steps of each run and prints
+- `dashboard.py` serves `page.html` on the loopback interface from the approval
+  of the spec on, and takes the answers of the later pauses. The spec pause is
+  answered with `resume`. `journal.py` keeps the steps of each run and prints
   its facts, one JSON line each.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.

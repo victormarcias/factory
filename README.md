@@ -6,7 +6,7 @@ Turns a ticket into a pull request with three agents.
 
 1. The PO reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
-2. The user approves the spec, asks for changes or abandons it.
+2. The user approves the spec in the chat, asks for changes or abandons it.
 3. The worker builds it on a `feature/<ticket>` branch.
 4. The checks run the commands of the spec and the commit hook. A failure goes
    back to the worker without calling QA.
@@ -17,19 +17,17 @@ Abandoned work goes to a Git stash.
 
 ## Dashboard
 
-While a run is active, the program serves a page on `http://127.0.0.1:8001` and
-prints its URL. It does not open the browser. A busy port stops the run before
-it starts.
+From the approval of the spec until the run ends, the program serves a page on
+`http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
+busy port stops the approval before anything starts.
 
 - The stages Spec, Worker, Checks, QA and PR filter the steps. Each step has its
   time and opens to show its detail: the spec, the files that a round touched,
   why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
-- Every pause is answered with buttons: the spec, the findings of the review and
-  a failed step, which can be retried or abandoned. Each question shows what
+- The later pauses are answered with buttons: the findings of the review and a
+  failed step, which can be retried or abandoned. Each question shows what
   happened, what changes and what each option does.
-- The open questions of a spec have their options as buttons. The chosen ones,
-  with an optional text, go to the PO as the changes to make.
 - The "PR" link opens the pull request in `linear.review`.
 - Confetti falls when the pull request is ready to review.
 
@@ -103,13 +101,18 @@ uv run factory start DEV-12 --repo my-app --file ticket.md
 uv run factory status DEV-12
 ```
 
-`start` keeps running until the run ends, and the run is answered on the
+`start` writes the spec and ends. `status` shows it, and `resume` answers it:
+
+```bash
+uv run factory resume DEV-12 revise --note "Leave the API out"
+uv run factory resume DEV-12 approve
+```
+
+`approve` keeps running until the run ends, and the run is answered on the
 dashboard. For a run whose process is no longer alive, these commands answer it
 and serve the dashboard again:
 
 ```bash
-uv run factory resume DEV-12 approve
-uv run factory resume DEV-12 revise --note "Leave the API out"
 uv run factory resume DEV-12 decide --accept 1 3 --reject 2
 uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
