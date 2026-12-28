@@ -8,10 +8,11 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   Agent review.
 - `roles.py` has one operation for each agent call, with its prompt, rules,
   schema, model, folder, repo and commands. `prompts.py` has the texts.
-- `dashboard.py` serves `page.html` on the loopback interface from the approval
-  of the spec on, and takes the answers of the later pauses. The spec pause is
-  answered with `resume`. `journal.py` keeps the steps of each run and prints
-  its facts, one JSON line each.
+- `dashboard.py` serves `page.html` on the loopback interface from `start` until
+  the run ends, and takes the answers of the pauses. The page shows the spec
+  pause without buttons: `resume` sends its answer to the process that serves
+  the run, or carries it out when there is none. `journal.py` keeps the steps of
+  each run and prints its facts, one JSON line each.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
 - `graph.py` writes the effort of the review in the pull request, and

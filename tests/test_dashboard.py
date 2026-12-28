@@ -2,10 +2,12 @@ import argparse
 import json
 import queue
 import socket
+import sqlite3
+import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from http.client import HTTPConnection, HTTPResponse
 from pathlib import Path
@@ -23,11 +25,13 @@ from conftest import (
     make_spec,
     set_reviews,
 )
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory import cli, dashboard
 from factory.dashboard import PAGE, PORT, Board, pr_link, serve_run
 from factory.errors import FactoryError
 from factory.journal import Journal
+from factory.models import Spec
 from factory.runs import Runs, Work
 
 type MakeRuns = Callable[..., Runs]
@@ -341,32 +345,114 @@ def command_line(
     return run
 
 
-def test_the_spec_is_settled_without_a_page(
+type Run = Callable[..., dict[str, object]]
+
+
+@contextmanager
+def started(run: Run, monkeypatch: pytest.MonkeyPatch) -> Generator[Page]:
+    """The page that `start` serves."""
+    urls: queue.Queue[str] = queue.Queue()
+
+    def announced(line: str) -> None:
+        if line.startswith("Dashboard: "):
+            urls.put(line.removeprefix("Dashboard: "))
+
+    monkeypatch.setattr(cli, "log", announced)
+    pool = ThreadPoolExecutor(max_workers=1)
+    result = pool.submit(run, "start", "dev-1")
+    yield Page(urls.get(timeout=30), result)
+    result.result(timeout=30)
+    assert urls.empty()
+    pool.shutdown()
+
+
+def test_the_page_is_open_while_the_analyst_writes(
     root: Path, make_runs: MakeRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writing = threading.Event()
+
+    class Specs(list[Spec]):
+        """The analyst does not end until the page was seen."""
+
+        def pop(self, index: SupportsIndex = -1) -> Spec:
+            assert writing.wait(30)
+            return super().pop(index)
+
+    agent = FakeAgent(specs=Specs([make_spec()]))
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
+    with started(run, monkeypatch) as page:
+        state = page.state(lambda state: state["stage"] == "Spec")
+        assert titles(state) == ["Spec: Ticket received"]
+        assert detail(state, "Ticket received") == {"Ticket": "Add a note"}
+        assert (state["status"], state["pause"]) == ("running", None)
+        writing.set()
+        page.pause("spec")
+        run("resume", "dev-1", "abandon")
+        assert page.state(ended)["status"] == "abandoned"
+
+
+def test_the_spec_is_settled_in_the_chat_and_followed_on_the_page(
+    root: Path,
+    make_runs: MakeRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent = FakeAgent(specs=[make_spec(), make_spec()])
     run = command_line(root, make_runs(agent), agent, monkeypatch)
-    urls: list[str] = []
-    monkeypatch.setattr(cli, "log", urls.append)
 
-    assert run("start", "dev-1")["waiting_for"] == "spec"
-    assert run("resume", "dev-1", "revise", "--note", "Short")["status"] == "waiting"
-    assert "Short" in agent.calls[1][1]
-    assert run("resume", "dev-1", "abandon")["status"] == "abandoned"
-    assert not [line for line in urls if line.startswith("Dashboard:")]
+    with started(run, monkeypatch) as page:
+        first = page.pause("spec")
+        assert first["pause"]["actions"] == []
+        with pytest.raises(FactoryError, match="needs a note"):
+            run("resume", "dev-1", "revise")
+        with pytest.raises(FactoryError, match=page.url):
+            run("resume", "dev-2", "approve")
+        sent = run("resume", "dev-1", "revise", "--note", "Short")
+        assert (sent["status"], sent["url"]) == ("sent", page.url)
+
+        second = page.state(
+            lambda state: (
+                bool(state["pause"]) and state["pause"]["id"] > first["pause"]["id"]
+            )
+        )
+        assert "Short" in agent.calls[1][1]
+        assert titles(second) == [
+            "Spec: Ticket received",
+            "Spec: Spec written",
+            "Spec: Decision: revise",
+            "Spec: Spec written",
+        ]
+        run("resume", "dev-1", "approve")
+        last = page.state(ended)
+
+    assert last["status"] == "delivered"
+    assert "Spec: Spec approved" in titles(last)
+    facts = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [fact["fact"] for fact in facts] == [
+        "spec_written",
+        "decision",
+        "spec_written",
+        "spec_approved",
+        "pull_request",
+    ]
+    assert facts[0]["repo"] == "app"
+    assert facts[0]["spec"]["criteria"] == make_spec().criteria
 
 
-def test_a_failed_spec_is_retried_without_a_page(
+def test_a_failed_spec_is_retried_from_the_page(
     root: Path, make_runs: MakeRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = FakeAgent(specs=[])
     run = command_line(root, make_runs(agent), agent, monkeypatch)
 
-    failed = run("start", "dev-1")
-    assert (failed["status"], failed["step"]) == ("stopped", "analyst")
-    assert failed["reason"]
-    agent.specs.append(make_spec())
-    assert run("retry", "dev-1")["waiting_for"] == "spec"
+    with started(run, monkeypatch) as page:
+        stopped = page.pause("stopped")
+        assert "`analyst` failed" in stopped["pause"]["happened"]
+        agent.specs.append(make_spec())
+        page.answer(stopped, "retry")
+        page.pause("spec")
+        run("resume", "dev-1", "abandon")
+        page.state(ended)
 
 
 def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
@@ -376,10 +462,17 @@ def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent = FakeAgent(texts=["half", "ok"], blocks=["No permission"])
-    run = command_line(root, make_runs(agent), agent, monkeypatch)
+    runs = make_runs(agent)
+    run = command_line(root, runs, agent, monkeypatch)
     urls: queue.Queue[str] = queue.Queue()
     monkeypatch.setattr(cli, "log", urls.put)
-    run("start", "dev-1")
+    # The process of this run ended while it waited for the approval
+    (root / "data").mkdir()
+    path = root / "data" / "runs.sqlite"
+    with closing(sqlite3.connect(path, check_same_thread=False)) as connection:
+        journal = Journal(path)
+        factory = replace(runs.factory, journal=journal)
+        Runs(factory, SqliteSaver(connection)).start("dev-1", "Add a note", "app")
 
     pool = ThreadPoolExecutor(max_workers=1)
     result = pool.submit(run, "resume", "dev-1", "approve")

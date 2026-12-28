@@ -5,16 +5,17 @@ import queue
 import socket
 import threading
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http import HTTPStatus
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from factory.errors import FactoryError
+from factory.errors import Busy, FactoryError
 from factory.journal import stage_of
 from factory.models import Spec
 from factory.runs import Runs, Work
@@ -26,6 +27,8 @@ PAGE = Path(__file__).with_name("page.html")
 POLL_SECONDS = 0.5
 # Seconds that the open pages have to receive the final state
 CLOSE_TIMEOUT = 5
+# Seconds that the command line waits for the page of the run
+ANSWER_TIMEOUT = 10
 BODY_LIMIT = 100_000
 
 
@@ -67,12 +70,6 @@ def choice(action: str, label: str, effect: str) -> Choice:
     return {"action": action, "label": label, "effect": effect}
 
 
-def busy_message(url: str) -> str:
-    if url:
-        return f"Another run is working. Follow it and answer it at {url}"
-    return "Another run is working. Wait for it."
-
-
 def pr_link(url: str) -> str:
     """The pull request in the review tool."""
     parts = urlsplit(url)
@@ -98,6 +95,16 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
             "happened": f"The step `{snapshot.next[0]}` failed: {error}",
             "changes": changes,
             "actions": [choice("retry", "Retry", "Runs the step again."), abandon],
+            "note": False,
+        }
+    if waiting["waiting_for"] == "spec":
+        return {
+            "id": number,
+            "kind": "spec",
+            "happened": "The analyst wrote the spec.",
+            "changes": "Nothing in the repo changes until the spec is approved. "
+            "Approve it or ask for changes in the chat.",
+            "actions": [],
             "note": False,
         }
     return {
@@ -138,6 +145,15 @@ class Board:
             self.pauses += 1
             self.pause = pause
             self.status = "stopped" if pause["kind"] == "stopped" else "waiting"
+        waiting = self.runs.waiting(self.runs.snapshot(self.ticket))
+        if waiting and "spec" in waiting:
+            # Printed once the answer can arrive
+            self.runs.journal.fact(
+                self.ticket.upper(),
+                "spec_written",
+                repo=waiting["repo"],
+                spec=waiting["spec"],
+            )
         return self.replies.get()
 
     def submit(self, reply: Reply) -> None:
@@ -353,3 +369,26 @@ def serve_run(
                 board.end(report)
                 return report
             work = board.wait_for_answer(error)
+
+
+def answer_spec(url: str, ticket: str, action: str, note: str) -> dict[str, object]:
+    """Sends an answer to the spec to the process that serves the run."""
+    address = urlsplit(url).netloc
+    try:
+        with closing(HTTPConnection(address, timeout=ANSWER_TIMEOUT)) as events:
+            events.request("GET", "/events")
+            line = events.getresponse().readline()
+        state = cast(dict[str, Any], json.loads(line.removeprefix(b"data: ")))
+        pause = cast(Pause | None, state["pause"])
+        if state["ticket"] != ticket.upper() or not pause or pause["kind"] != "spec":
+            raise Busy(url)
+        body = json.dumps({"pause": pause["id"], "action": action, "note": note})
+        with closing(HTTPConnection(address, timeout=ANSWER_TIMEOUT)) as answer:
+            answer.request("POST", "/answer", body, {"Origin": url})
+            response = answer.getresponse()
+            reply = cast(dict[str, str], json.loads(response.read()))
+    except (OSError, HTTPException, ValueError) as error:
+        raise FactoryError(f"The run at {url} does not answer: {error}") from error
+    if response.status != HTTPStatus.OK:
+        raise FactoryError(reply["message"])
+    return {"ticket": ticket.upper(), "status": "sent", "action": action, "url": url}

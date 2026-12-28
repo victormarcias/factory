@@ -21,23 +21,26 @@ Abandoned work goes to a Git stash.
 
 ## Dashboard
 
-From the approval of the spec until the run ends, the program serves a page on
+From `start` until the run ends, the program serves a page on
 `http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
-busy port stops the approval before anything starts.
+busy port stops the run before anything starts.
 
 - The stages Spec, Worker, Checks, Reviewer and Ready for Approval filter the
   steps. In the last one, the pull request waits for the user. Each step has its
   time and opens to show its detail: the spec, the files that a round touched,
   why the round started and what changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
-- The later pauses are answered with buttons: a blocked worker, which can go on
+- The Spec stage shows the ticket, each spec that the analyst wrote and each
+  change that the user asked for. The spec is approved in the chat, and the page
+  shows that it waits.
+- The other pauses are answered with buttons: a blocked worker, which can go on
   with a note from the user, and a failed step, which can be retried. Both can
   be abandoned. Each question shows what happened, what changes and what each
   option does.
 - The "PR" link opens the pull request in `linear.review`.
 - Confetti falls when the pull request is ready to review.
 
-The server takes answers only from its own page.
+The server takes answers only from its own page and from the command line.
 
 ## Round limit
 
@@ -109,16 +112,17 @@ uv run factory start DEV-12 --repo my-app --file ticket.md
 uv run factory status DEV-12
 ```
 
-`start` writes the spec and ends. `status` shows it, and `resume` answers it:
+`start` serves the dashboard and keeps running until the run ends. When the spec
+is written, `status` shows it and `resume` answers it from another terminal:
 
 ```bash
 uv run factory resume DEV-12 revise --note "Leave the API out"
 uv run factory resume DEV-12 approve
 ```
 
-`approve` keeps running until the run ends, and the run is answered on the
-dashboard. For a run whose process is no longer alive, these commands answer it
-and serve the dashboard again:
+Each `resume` sends its answer to `start` and ends. The later pauses are
+answered on the dashboard. For a run whose process is no longer alive, `resume`
+and `retry` answer it, serve the dashboard again and keep running until it ends:
 
 ```bash
 uv run factory resume DEV-12 continue --note "Leave that file out"
@@ -127,15 +131,16 @@ uv run factory retry DEV-12
 ```
 
 `stdout` has one JSON line for each fact of the run, as it happens: spec
-approved, stop, decision, pull request and the reason of each rejected round.
-The last line is the result. The progress goes to `stderr`.
+written, spec approved, stop, decision, pull request and the reason of each
+rejected round. The last line is the result. The progress goes to `stderr`.
 
 `list_price_usd` is what the agent calls would cost at the API list price.
 
 ## Limits
 
 - The repo must have no uncommitted changes, and stays on the branch of the
-  factory until the run ends. One run works at a time.
+  factory until the run ends. One run works at a time, and a run that waits for
+  the approval of its spec counts as working.
 - The branch starts from the remote copy of the checked-out branch, which has
   to be `develop` in a repo that has one. The pull request goes to it.
 - The agents edit only inside the repo and cannot use Git. The commands of the

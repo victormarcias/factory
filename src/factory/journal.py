@@ -13,6 +13,8 @@ from uuid import uuid4
 type Stage = Literal["Spec", "Worker", "Checks", "Reviewer", "Ready for Approval"]
 
 STAGES: dict[str, Stage] = {
+    # The run exists, and no node has started
+    "__start__": "Spec",
     "analyst": "Spec",
     "approve_spec": "Spec",
     "prepare": "Worker",

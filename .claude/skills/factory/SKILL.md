@@ -10,13 +10,15 @@ metadata:
 
 Run the flow of one ticket. The program does the work; this skill reads the
 ticket, starts the run, settles the spec with the user in the chat and records
-on the ticket what happens. From the approval on, the user answers on the page
-that the program serves.
+on the ticket what happens. The program serves a page from the start of the run
+to its end. The user settles the spec in the chat and answers the other pauses
+on the page.
 
 Every command is `uv run --project "$PROJECTS_ROOT/factory" factory …`. Run
-`start`, `resume` and `retry` in the background. `start` and `revise` end when
-the spec is written. `approve` stays alive, also while it waits for the user,
-until the run ends.
+`start`, `resume` and `retry` in the background. `start` stays alive, also while
+it waits for the user, until the run ends. `resume` hands its answer to that
+process and ends with the status `sent`. Without that process, `resume` and
+`retry` take its place and stay alive until the run ends.
 
 Never write code, touch Git, open the pull request or decide a pause for the
 user, even when a run fails.
@@ -35,27 +37,28 @@ user, even when a run fails.
 5. Move the ticket to the team's "in progress" state.
 6. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
    for a prototype.
-7. The last line is the result. A `waiting` run goes to "The spec".
+7. Give the user the URL of the page, printed after `Dashboard:`, as soon as it
+   appears.
+8. Follow the output of the process. The `spec_written` fact goes to "The spec".
 
 ## The spec
 
-1. Show the spec of the result in the chat: summary, criteria, mode, path and
-   commands.
+1. Show the spec of the `spec_written` fact, or of `status`, in the chat:
+   summary, criteria, mode, path and commands.
 2. Ask its open questions as multiple-choice questions, with their options.
 3. Discuss it with the user. Keep the changes, and call the analyst only when
    the user has no more of them.
 4. With changes, run `revise --note "<every change>"` once, with each question
-   next to its answer, and show the new spec.
+   next to its answer. The new spec arrives in another `spec_written` fact.
 5. Without changes, ask with a multiple-choice question: `approve` or
    `abandon`. Only the user approves.
 
-Both are `resume <ticket> <action>`. After `approve`, give the user the URL of
-the page, printed after `Dashboard:`.
+Both are `resume <ticket> <action>`. The page stays on the same URL.
 
 ## While it runs
 
-Follow the output of the process. Each JSON line with a `fact` is one comment on
-the ticket, in short lines:
+Keep following the output of the process. Each JSON line with one of these facts
+is one comment on the ticket, in short lines:
 
 | `fact`          | Comment                                          |
 | --------------- | ------------------------------------------------ |
@@ -65,13 +68,15 @@ the ticket, in short lines:
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
 
-After the approval, the user answers every pause on the page: a blocked worker
-and a failed step. When a `stopped` fact arrives, show its reason in the chat
-with the URL of the page. The factory decides on the findings of the review.
+The user answers these pauses on the page: a blocked worker and a failed step,
+also when the analyst fails. When a `stopped` fact arrives, show its reason in
+the chat with the URL of the page. The factory decides on the findings of the
+review.
 
 ## The result
 
-The last line is a JSON object with a `status`.
+The last line of the process that serves the page is a JSON object with a
+`status`.
 
 - `delivered`: move the ticket to the team's "in review" state, or leave it in
   progress if there is none. Give the user the link, the rounds and the list
