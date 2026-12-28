@@ -61,8 +61,8 @@ or does not arrive stops the run, and `retry` waits again.
 The effort that the reviewer chose, `low` or `high`, goes in the description of
 the pull request as `Review effort: <effort>`. The workflow passes it to PR
 Agent in `config.reasoning_effort`, as
-[pr_agent.yml](.github/workflows/pr_agent.yml) does. Without that line, PR Agent
-uses its default, `medium`.
+[pr_agent.yml](.github/workflows/pr_agent.yml) does. Without that line, the
+effort is `low`.
 
 The reviewer scores each finding of the review from 1 to 10:
 

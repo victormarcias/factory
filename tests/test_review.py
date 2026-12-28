@@ -190,9 +190,10 @@ def test_the_reviewer_chooses_the_effort_of_the_review(
 
 def test_the_workflow_reads_the_effort_that_the_factory_writes() -> None:
     workflow = (ROOT / ".github" / "workflows" / "pr_agent.yml").read_text()
-    for effort in ("low", "high"):
-        body = pull_request_body("DEV-1", make_spec(), effort=effort)
-        assert f"'{body.splitlines()[-1]}') && '{effort}'" in workflow
+    body = pull_request_body("DEV-1", make_spec(), effort="high")
+    assert f"'{body.splitlines()[-1]}') && 'high'" in workflow
+    # Every other pull request gets the low effort
+    assert "|| 'low' }}" in workflow
 
 
 def test_a_fix_does_not_wait_for_another_review(
