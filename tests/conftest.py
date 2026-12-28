@@ -14,10 +14,12 @@ from factory.graph import Factory
 from factory.journal import Journal
 from factory.models import (
     CriterionResult,
+    Kind,
+    Reproduction,
     Review,
-    Score,
-    Scores,
     Spec,
+    Verdict,
+    Verdicts,
     WorkerReport,
 )
 from factory.runs import Runs
@@ -56,16 +58,17 @@ def make_review(
     )
 
 
-def make_scores(*values: int, changes_spec: bool = False) -> Scores:
-    return Scores(
-        scores=[
-            Score(
+def make_verdicts(*kinds: Kind, repeats: dict[int, int] | None = None) -> Verdicts:
+    """`repeats` maps a finding to the earlier one that it repeats."""
+    return Verdicts(
+        verdicts=[
+            Verdict(
                 id=number,
-                score=value,
-                changes_spec=changes_spec,
+                kind=kind,
                 reason=f"Reason {number}",
+                repeats=(repeats or {}).get(number),
             )
-            for number, value in enumerate(values, 1)
+            for number, kind in enumerate(kinds, 1)
         ]
     )
 
@@ -111,7 +114,7 @@ class FakeClock:
 # A gh that records its calls and plays the reviews of reviews.json: one for
 # each new commit that the factory asks about.
 FAKE_GH = """
-import json, sys
+import json, subprocess, sys
 from pathlib import Path
 
 root = Path(ROOT)
@@ -135,17 +138,66 @@ def when(index):
 
 reviews, seen, posted = load("reviews.json"), load("seen.json"), load("posted.json")
 replies = load("replies.json")
-if arguments[:2] == ["pr", "list"]:
+
+def inline_comments():
+    return [
+        comment(
+            f"**Suggestion:** {text}",
+            when(index),
+            id=100 * (index + 1) + number,
+            path="note.txt",
+            original_line=1,
+            original_commit_id=commit,
+        )
+        for index, (commit, review) in enumerate(zip(seen, reviews))
+        for number, text in enumerate(review.get("inline", []))
+    ]
+
+
+def pushed():
+    command = ["git", "--git-dir", str(root / "app.git"), "rev-parse"]
+    command.append("feature/dev-1")
+    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+
+
+if arguments[:2] == ["api", "graphql"]:
+    resolved = load("resolved.json")
+    query = arguments[-1]
+    if query.startswith("--raw-field=query=mutation"):
+        fail = root / "fail_resolve"
+        if fail.exists():
+            fail.unlink()
+            sys.exit("Cannot resolve")
+        resolved.append(arguments[2].removeprefix("--raw-field=thread="))
+        (root / "resolved.json").write_text(json.dumps(resolved))
+        print("{}")
+    else:
+        nodes = [
+            {
+                "id": f"T{c['id']}",
+                "isResolved": f"T{c['id']}" in resolved,
+                "comments": {"nodes": [{"databaseId": c["id"]}]},
+            }
+            for c in inline_comments()
+        ]
+        page = {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}
+        print(json.dumps([{"data": page}]))
+elif arguments[:2] == ["pr", "list"]:
     print("[]")
 elif arguments[:2] == ["pr", "create"]:
     print("https://example.com/pr/1")
 elif arguments[:2] == ["pr", "comment"]:
+    fail = root / "fail_comment"
+    if fail.exists():
+        fail.unlink()
+        sys.exit("Cannot comment")
     posted.append(comment(arguments[3].removeprefix("--body="), when(0), "User"))
     (root / "posted.json").write_text(json.dumps(posted))
 elif arguments[1].endswith("/replies"):
     thread = int(arguments[1].split("/")[-2])
     body = arguments[2].removeprefix("--raw-field=body=")
-    replies.append(comment(body, when(0), "User", in_reply_to_id=thread))
+    more = {"in_reply_to_id": thread, "pushed": pushed()}
+    replies.append(comment(body, when(0), "User", **more))
     (root / "replies.json").write_text(json.dumps(replies))
 elif arguments[:2] == ["run", "list"]:
     commit = next(a for a in arguments if a.startswith("--commit="))[9:]
@@ -162,21 +214,9 @@ elif arguments[:2] == ["run", "list"]:
     print(json.dumps([run] if run["conclusion"] else []))
 else:
     inline = "/pulls/" in arguments[-1]
-    found = list(replies if inline else posted)
+    found = replies + inline_comments() if inline else list(posted)
     for index, (commit, review) in enumerate(zip(seen, reviews)):
-        if inline:
-            found += [
-                comment(
-                    f"**Suggestion:** {text}",
-                    when(index),
-                    id=100 * (index + 1) + number,
-                    path="note.txt",
-                    original_line=1,
-                    original_commit_id=commit,
-                )
-                for number, text in enumerate(review.get("inline", []))
-            ]
-        elif "guide" in review:
+        if not inline and "guide" in review:
             found.append(comment(review["guide"], when(index)))
             found.append(comment(review["guide"] + " person", when(index), "User"))
     print(json.dumps([found]))
@@ -205,7 +245,9 @@ class FakeAgent:
     texts: list[str] = field(default_factory=lambda: ["ok"])
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
-    scores: list[Scores] = field(default_factory=list[Scores])
+    verdicts: list[Verdicts] = field(default_factory=list[Verdicts])
+    # What each call of the worker reports, while there are any left
+    reports: list[list[Reproduction]] = field(default_factory=list[list[Reproduction]])
     # What blocks each call of the worker, while there are any left
     blocks: list[str] = field(default_factory=list[str])
     # The schema and the commands of each call
@@ -230,8 +272,8 @@ class FakeAgent:
         granted = None if commands is None else list(commands)
         self.permissions.append((schema.__name__, granted))
         value: BaseModel
-        if schema is Scores:
-            value = self.scores.pop(0)
+        if schema is Verdicts:
+            value = self.verdicts.pop(0)
         elif model == "analyst":
             value = self.specs.pop(0)
         elif model == "worker":
@@ -240,7 +282,8 @@ class FakeAgent:
             for name, text in self.files.items():
                 (folder / name).write_text(text)
             blocked = self.blocks.pop(0) if self.blocks else ""
-            value = WorkerReport(summary="done", blocked=blocked)
+            reports = self.reports.pop(0) if self.reports else []
+            value = WorkerReport(summary="done", blocked=blocked, reproductions=reports)
         else:
             value = self.reviews.pop(0)
         return Answer(schema.model_validate(value.model_dump()), 0.5)

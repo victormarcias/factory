@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from factory.errors import FactoryError
-from factory.models import Spec
+from factory.models import Finding, Spec
 
 DIFF_LIMIT = 200_000
 
@@ -28,19 +28,28 @@ build and a reviewer can check. Read the repo first. You only read.
   language of the ticket.
 """
 
-REVIEWER_SCORES = """\
+REVIEWER_VERDICTS = """\
 You are the reviewer. An automatic reviewer left findings on the pull
-request that builds the spec. Score each one. Read the repo first. You only
-read.
+request that builds the spec. Classify each one. Decide by the spec, the code
+and the rules of the user and of the repo. Read the repo first. You only read.
 
-- `score` is the severity, from 1 to 10. A finding that is wrong scores 1.
-- Set `changes_spec` when fixing the finding changes the approved spec: it goes
-  against a criterion, or asks for behavior that no criterion covers. From 5
-  on, such a finding sends the spec back to the analyst.
-- A finding that scores less than 5 is not fixed, and its `reason` is posted
-  on the pull request for the user. Say there whether the
-  finding is right, what happens if it stays, and what is wrong with the
-  suggested fix, if anything is.
+`kind` is one of these. A right finding is fixed however minor it is.
+
+- `correct`: it is right, and its fix fits the spec.
+- `changes_spec`: it is right, and its fix changes the approved spec: it goes
+  against a criterion, or asks for behavior that no criterion covers.
+- `architecture`: it is right, but its fix asks for an architecture decision,
+  such as a new dependency.
+- `preexisting`: it is right, but the bug was there before the pull request.
+- `style`: a style preference that no rule asks for.
+- `false`: it is wrong.
+- `unconfirmed`: reading cannot tell whether it is right. A test will.
+
+- `reason` says why, and is posted on the pull request when the finding is not
+  fixed. Say there what is wrong with the finding or with its suggested fix, or
+  why the fix does not belong to this pull request.
+- Set `repeats` to the number of an earlier finding when this one is about the
+  same problem, even with another text or in another place.
 - Answer every finding, with its number as `id`.
 """
 
@@ -62,6 +71,14 @@ You are the developer. Build the spec in this repo.
 - When something that only the user can solve stops the work, like a denied
   permission, say in `blocked` what it is and what you need. Finish the rest
   first. A failing test or a hard problem is yours to solve, never a block.
+"""
+
+WORKER_UNCONFIRMED = """\
+A finding marked `unconfirmed` could not be checked by reading. For each one,
+write a test that reproduces it. If the test fails, fix the code and keep the
+test. If it passes, delete the test. Add to `reproductions` one entry for each,
+with its number as `id`, whether it was `reproduced` and in `tried` what the
+test did.
 """
 
 REVIEWER = """\
@@ -140,17 +157,41 @@ def revision_note(findings: list[str]) -> str:
     return join(SPEC_REVISION, section("review_findings", "\n\n".join(findings)))
 
 
-def scores_prompt(spec: Spec, rules: str, findings: list[str], note: str) -> str:
-    numbered = [
-        f"<finding id={number}>\n{text}\n</finding>"
-        for number, text in enumerate(findings, 1)
+def finding_text(finding: Finding, *, mark: str = "") -> str:
+    return f"<finding id={finding.id}{mark}>\n{finding.text}\n</finding>"
+
+
+def verdicts_prompt(
+    spec: Spec,
+    rules: str,
+    diff: str,
+    findings: list[Finding],
+    left: list[Finding],
+    note: str,
+) -> str:
+    earlier = [
+        f"<earlier_finding number={number} kind={f.kind}>\n{f.text}\n"
+        f"Why it was not fixed: {f.tried or f.reason}\n</earlier_finding>"
+        for number, f in enumerate(left, 1)
     ]
-    return join(REVIEWER_SCORES, rules, spec_text(spec), *numbered, note)
+    return join(
+        REVIEWER_VERDICTS,
+        rules,
+        spec_text(spec),
+        diff_text(diff),
+        "Earlier reviews left these findings without a fix." if earlier else "",
+        *earlier,
+        *(finding_text(f) for f in findings),
+        note,
+    )
 
 
 def worker_prompt(
-    request: str, spec: Spec, rules: str, feedback: str, findings: list[str]
+    request: str, spec: Spec, rules: str, feedback: str, findings: list[Finding]
 ) -> str:
+    marked = [
+        finding_text(f, mark=" unconfirmed" if f.unchecked else "") for f in findings
+    ]
     return join(
         WORKER,
         rules,
@@ -159,7 +200,8 @@ def worker_prompt(
         "The pull request is open and its review left findings. Fix them too."
         if findings
         else "",
-        section("review_findings", "\n\n".join(findings)),
+        WORKER_UNCONFIRMED if any(f.unchecked for f in findings) else "",
+        section("review_findings", "\n\n".join(marked)),
         "The last iteration was rejected. The working tree has that attempt: fix it."
         if feedback
         else "",

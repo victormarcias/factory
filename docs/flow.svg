@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="570"
-    viewBox="0 0 1200 570" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680"
+    viewBox="0 0 1200 680" role="img"
     aria-label="Flow from the ticket to the reviewed pull request">
   <style>
     svg {
@@ -37,7 +37,7 @@
       <path class="head" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" width="1200" height="570" rx="12"/>
+  <rect class="bg" width="1200" height="680" rx="12"/>
 
   <!-- Spec -->
   <rect class="box in" x="30" y="70" width="240" height="70" rx="10"/>
@@ -88,31 +88,40 @@
   <!-- Review -->
   <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="460">PR Agent</text>
-  <text class="s" x="946" y="483">one review, 15 min wait</text>
+  <text class="s" x="946" y="483">reviews each push</text>
   <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="460">Reviewer</text>
-  <text class="s" x="646" y="483">scores each finding</text>
+  <text class="s" x="646" y="483">classifies each finding</text>
   <rect class="box client" x="30" y="430" width="240" height="70" rx="10"/>
   <text class="t" x="46" y="460">Ready for Approval</text>
   <text class="s" x="46" y="483">the user merges the PR</text>
   <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
   <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
   <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
+  <text class="s mid" x="450" y="457">nothing left to fix</text>
+  <rect class="box out" x="630" y="540" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="570">New ticket</text>
+  <text class="s" x="646" y="593">the run goes on</text>
+  <path class="a" d="M750 500V540" marker-end="url(#ar)"/>
+  <text class="s" x="762" y="525">architecture or older bug</text>
+  <!-- Each pushed fix gets another review -->
+  <path class="a" d="M870 285H900V410H980V430" marker-end="url(#ar)"/>
+  <text class="s" x="908" y="380">fix pushed</text>
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="420" y="376">5 or more: fixed, same limit</text>
+  <text class="s mid" x="420" y="376">right or unconfirmed: same limit</text>
   <path class="a" d="M690 430V408H600V122H570" marker-end="url(#ar)"/>
   <text class="s" x="610" y="166">changes the spec</text>
 
-  <text class="s" x="30" y="528">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
-  <text class="s" x="30" y="551">One limit of 5 iterations per run. Unfixed findings are noted on the PR</text>
+  <text class="s" x="30" y="638">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
+  <text class="s" x="30" y="661">One limit of 5 iterations per run. Each finding is answered on the PR</text>
 
   <!-- Legend -->
-  <rect class="in" x="850" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="869" y="549">Input</text>
-  <rect class="client" x="930" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="949" y="549">Person</text>
-  <rect class="logic" x="1018" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="1037" y="549">Logic</text>
-  <rect class="out" x="1096" y="538" width="12" height="12" rx="3"/>
-  <text class="s" x="1115" y="549">Output</text>
+  <rect class="in" x="850" y="648" width="12" height="12" rx="3"/>
+  <text class="s" x="869" y="659">Input</text>
+  <rect class="client" x="930" y="648" width="12" height="12" rx="3"/>
+  <text class="s" x="949" y="659">Person</text>
+  <rect class="logic" x="1018" y="648" width="12" height="12" rx="3"/>
+  <text class="s" x="1037" y="659">Logic</text>
+  <rect class="out" x="1096" y="648" width="12" height="12" rx="3"/>
+  <text class="s" x="1115" y="659">Output</text>
 </svg>

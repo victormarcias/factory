@@ -28,12 +28,18 @@ def invalid_command(command: str) -> str | None:
 
 
 def run_checks(
-    branch: RunBranch, folder: Path, commands: Sequence[str], timeout: float
+    branch: RunBranch,
+    folder: Path,
+    commands: Sequence[str],
+    timeout: float,
+    *,
+    may_be_unchanged: bool = False,
 ) -> str:
     """Returns the first failure, or an empty text when everything passes."""
     branch.stage()
     if not branch.staged_files():
-        return "Nothing changed in the repo."
+        # Without a change there is nothing for the commands to check
+        return "" if may_be_unchanged else "Nothing changed in the repo."
     for command in commands:
         if failure := run_command(command, folder, timeout):
             return failure

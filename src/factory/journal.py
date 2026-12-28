@@ -25,9 +25,10 @@ STAGES: dict[str, Stage] = {
     "reviewer": "Reviewer",
     "deliver": "Reviewer",
     "await_review": "Reviewer",
-    "score": "Reviewer",
+    "classify": "Reviewer",
     "apply_review": "Reviewer",
     "push_fix": "Reviewer",
+    "answer_fixes": "Reviewer",
     "unresolved": "Reviewer",
     "abandon": "Reviewer",
 }

@@ -1,5 +1,6 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,8 @@ from conftest import (
     git,
     guide,
     make_review,
-    make_scores,
     make_spec,
+    make_verdicts,
     set_reviews,
 )
 from pydantic import ValidationError
@@ -18,7 +19,8 @@ from pydantic import ValidationError
 from factory.errors import FactoryError
 from factory.git import Comment
 from factory.graph import pull_request_body
-from factory.models import Review, Score
+from factory.journal import Journal
+from factory.models import Kind, Reproduction, Review, Verdict
 from factory.review import (
     guide_findings,
     pr_agent_workflows,
@@ -58,6 +60,19 @@ def fix_commits(root: Path) -> str:
 
 def gh_log(root: Path) -> str:
     return (root / "gh.log").read_text()
+
+
+def bodies(root: Path, name: str) -> list[str]:
+    found = json.loads((root / name).read_text())
+    return [comment["body"] for comment in found]
+
+
+def replies(root: Path) -> list[str]:
+    return bodies(root, "replies.json")
+
+
+def posted(root: Path) -> list[str]:
+    return bodies(root, "posted.json")
 
 
 def prompts_of(agent: FakeAgent, model: str) -> list[str]:
@@ -118,14 +133,14 @@ def test_a_missing_review_stops_and_can_be_retried(
     assert gh_log(root).count("pr create") == 1
 
 
-def test_high_scores_are_fixed_and_pushed_to_the_same_pull_request(
+def test_right_findings_are_fixed_and_pushed_to_the_same_pull_request(
     root: Path, make_runs: MakeRuns
 ) -> None:
     set_reviews(root, {"guide": guide("Bug", "Leak"), "inline": ["Rename"]}, CLEAN)
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(7, 10, 4)],
+        verdicts=[make_verdicts("correct", "correct", "style")],
     )
     result = deliver(make_runs(agent))
 
@@ -138,59 +153,71 @@ def test_high_scores_are_fixed_and_pushed_to_the_same_pull_request(
     assert "About Bug" in worker
     assert "About Leak" in worker
     assert "Rename" not in worker
-    assert "🤖 Review finding not fixed (score 4/10)" in gh_log(root)
+    assert "🤖 Review finding discarded." in gh_log(root)
     # Only the finding that stays says why
     assert "**Why:** Reason 3" in gh_log(root)
     assert "Reason 1" not in gh_log(root)
-    # An inline finding is answered in its thread, which already shows it
+    # An inline finding is answered in its thread, which already shows it, and
+    # a discarded one stays open
     assert "pulls/1/comments/100/replies" in gh_log(root)
-    assert "pr comment" not in gh_log(root)
+    assert not (root / "resolved.json").exists()
     assert "**Suggestion:** Rename" not in gh_log(root)
+    # A finding without a thread gets a comment that holds it
+    head = git(root / "app.git", "rev-parse", "feature/dev-1")
+    notes = posted(root)
+    assert [note.splitlines()[0] for note in notes] == [f"🤖 Fixed in {head}."] * 2
+    assert "About Bug" in notes[0]
+    assert "About Leak" in notes[1]
     # The reviewer sees the whole change of the pull request
     last = prompts_of(agent, "reviewer")[-1]
     assert "new file mode" in last
     assert "+ok 2" in last
 
 
-def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
-    set_reviews(root, ONE)
-    agent = FakeAgent(scores=[make_scores(1)])
+@pytest.mark.parametrize("kind", ["style", "false"])
+def test_a_discarded_finding_stays_open_with_why(
+    root: Path, make_runs: MakeRuns, kind: Kind
+) -> None:
+    set_reviews(root, {"guide": guide(), "inline": ["Rename"]})
+    agent = FakeAgent(verdicts=[make_verdicts(kind)])
     result = deliver(make_runs(agent))
     assert result["status"] == "delivered"
     assert result["iterations"] == 1
     assert agent.count("worker") == 1
-    assert "not fixed (score 1/10)" in gh_log(root)
+    [reply] = replies(root)
+    assert reply == "🤖 Review finding discarded.\n\n**Why:** Reason 1"
+    assert not (root / "resolved.json").exists()
 
 
 def test_each_finding_is_answered_once_where_it_is(
     root: Path, make_runs: MakeRuns
 ) -> None:
     set_reviews(root, {"guide": guide("Bug"), "inline": ["Rename", "Move"]})
-    scores = make_scores(1, 2, 2)
-    for score in scores.scores:
-        score.reason = "Same reason"
-    runs = make_runs(FakeAgent(scores=[scores]))
+    verdicts = make_verdicts("false", "style", "style")
+    for verdict in verdicts.verdicts:
+        verdict.reason = "Same reason"
+    runs = make_runs(FakeAgent(verdicts=[verdicts]))
     deliver(runs)
     state = runs.state("DEV-1")
     # A repeated step
     runs.factory.apply_review(state)
 
-    replies = json.loads((root / "replies.json").read_text())
-    assert [reply["in_reply_to_id"] for reply in replies] == [100, 101]
-    [note] = json.loads((root / "posted.json").read_text())
-    assert "About Bug" in note["body"]
+    answered = json.loads((root / "replies.json").read_text())
+    assert [reply["in_reply_to_id"] for reply in answered] == [100, 101]
+    [note] = posted(root)
+    assert "About Bug" in note
 
 
 def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> None:
     set_reviews(root, ONE)
-    agent = FakeAgent(scores=[make_scores(1)])
+    agent = FakeAgent(verdicts=[make_verdicts("false")])
     deliver(make_runs(agent))
 
     assert agent.permissions == [
         ("Spec", None),
         ("WorkerReport", ["grep -q ok note.txt"]),
         ("Review", None),
-        ("Scores", None),
+        ("Verdicts", None),
     ]
     roles = ["analyst", "worker", "reviewer", "reviewer"]
     assert [model for model, _ in agent.calls] == roles
@@ -219,32 +246,253 @@ def test_the_workflow_reads_the_effort_that_the_factory_writes() -> None:
     assert "|| 'low' }}" in workflow
 
 
-def test_a_fix_does_not_wait_for_another_review(
+def test_the_review_of_a_fix_is_attended_like_the_first(
     root: Path, make_runs: MakeRuns
 ) -> None:
-    set_reviews(root, ONE, {"conclusion": "failure"})
+    set_reviews(root, ONE, {"guide": guide("Leak")}, CLEAN)
     agent = FakeAgent(
-        texts=["ok 1", "ok 2"],
-        reviews=[make_review(), make_review()],
-        scores=[make_scores(8)],
+        texts=["ok 1", "ok 2", "ok 3"],
+        reviews=[make_review(), make_review(), make_review()],
+        verdicts=[make_verdicts("correct"), make_verdicts("correct")],
     )
     result = deliver(make_runs(agent))
     assert result["status"] == "delivered"
+    assert result["iterations"] == 3
+    assert remote_note(root) == "ok 3"
+    assert gh_log(root).count("run list") == 3
+    assert "About Leak" in prompts_of(agent, "worker")[2]
+
+
+def test_the_reviews_never_go_past_the_iterations(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, *[ONE] * 5)
+    agent = FakeAgent(
+        texts=[f"ok {n}" for n in range(1, 6)],
+        reviews=[make_review() for _ in range(5)],
+        verdicts=[make_verdicts("correct") for _ in range(5)],
+    )
+    result = deliver(make_runs(agent))
+    assert result["status"] == "unresolved"
+    assert result["iterations"] == 5
+    assert agent.count("worker") == 5
+    assert remote_note(root) == "ok 5"
+    assert gh_log(root).count("run list") == 5
+    assert "left unfixed" in posted(root)[-1]
+
+
+def test_fixed_threads_are_answered_and_resolved_after_the_push(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, {"guide": guide(), "inline": ["Rename"]}, CLEAN)
+    (root / "fail_resolve").touch()
+    agent = FakeAgent(
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        verdicts=[make_verdicts("correct")],
+    )
+    runs = make_runs(agent)
+    with pytest.raises(FactoryError, match="Cannot resolve"):
+        deliver(runs)
+    assert runs.report("DEV-1")["step"] == "answer_fixes"
+    assert runs.retry("DEV-1")["status"] == "delivered"
+
+    head = git(root / "app.git", "rev-parse", "feature/dev-1")
+    [reply] = json.loads((root / "replies.json").read_text())
+    assert reply["body"] == f"🤖 Fixed in {head}."
+    # The fix was already pushed when the reply was posted
+    assert reply["pushed"] == head
+    assert json.loads((root / "resolved.json").read_text()) == ["T100"]
+    log = gh_log(root)
+    assert log.index("comments/100/replies") < log.index("query=mutation")
+
+
+@pytest.mark.parametrize(
+    ("kind", "note"),
+    [("architecture", "new ticket"), ("preexisting", "new ticket")],
+)
+def test_a_finding_for_a_ticket_is_asked_for_once(
+    root: Path, make_runs: MakeRuns, kind: Kind, note: str
+) -> None:
+    set_reviews(root, ONE)
+    (root / "fail_comment").touch()
+    agent = FakeAgent(verdicts=[make_verdicts(kind)])
+    facts: list[Mapping[str, object]] = []
+    runs = make_runs(agent)
+    journal = Journal(root / "journal.sqlite", facts.append)
+    runs = Runs(replace(runs.factory, journal=journal), runs.checkpointer)
+    with pytest.raises(FactoryError, match="Cannot comment"):
+        deliver(runs)
+    result = runs.retry("DEV-1")
+
+    assert result["status"] == "delivered"
+    assert agent.count("worker") == 1
+    [ticket] = [fact for fact in facts if fact["fact"] == "new_ticket"]
+    assert "About Bug" in str(ticket["finding"])
+    assert ticket["kind"] == kind
+    assert ticket["reason"] == "Reason 1"
+    assert ticket["pr_url"] == "https://example.com/pr/1"
+    [comment] = posted(root)
+    assert note in comment
+
+
+REPRODUCED = Reproduction(id=1, reproduced=True, tried="A test that failed")
+NOT_REPRODUCED = Reproduction(id=1, reproduced=False, tried="A test that passed")
+
+
+def test_a_reproduced_finding_is_fixed(root: Path, make_runs: MakeRuns) -> None:
+    set_reviews(root, {"guide": guide(), "inline": ["Race"]}, CLEAN)
+    agent = FakeAgent(
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        verdicts=[make_verdicts("unconfirmed")],
+        reports=[[], [REPRODUCED]],
+    )
+    assert deliver(make_runs(agent))["status"] == "delivered"
+    prompt = prompts_of(agent, "worker")[1]
+    assert "<finding id=1 unconfirmed>" in prompt
+    assert "write a test that reproduces it" in prompt
+    assert "If it passes, delete the test" in prompt
     assert remote_note(root) == "ok 2"
+    assert "Fixed in" in replies(root)[0]
+    assert json.loads((root / "resolved.json").read_text()) == ["T100"]
+
+
+def test_a_finding_that_is_not_reproduced_needs_no_change(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, {"guide": guide(), "inline": ["Race"]})
+    agent = FakeAgent(
+        texts=["ok", "ok"],
+        verdicts=[make_verdicts("unconfirmed")],
+        reports=[[], [NOT_REPRODUCED]],
+    )
+    runs = make_runs(agent)
+    result = deliver(runs)
+
+    assert result["status"] == "delivered"
+    assert result["iterations"] == 2
+    assert fix_commits(root) == "1"
     assert gh_log(root).count("run list") == 1
-    # The change, the scores and the fix
-    assert agent.count("reviewer") == 3
+    # The change and the classification: there is nothing else to read
+    assert agent.count("reviewer") == 2
+    titles = [step["title"] for step in runs.journal.steps("DEV-1")]
+    assert "Checks failed" not in titles
+    assert "Fix pushed" not in titles
+    [reply] = replies(root)
+    assert reply == (
+        "🤖 Review finding not reproduced.\n\n**What was tried:** A test that passed"
+    )
+    assert not (root / "resolved.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("kinds", "reports"),
+    [
+        (("correct",), []),
+        (("unconfirmed", "correct"), [NOT_REPRODUCED]),
+        # The worker says nothing about the unconfirmed one
+        (("unconfirmed",), []),
+    ],
+)
+def test_an_iteration_that_leaves_work_undone_is_rejected(
+    root: Path,
+    make_runs: MakeRuns,
+    kinds: tuple[Kind, ...],
+    reports: list[Reproduction],
+) -> None:
+    set_reviews(root, {"guide": guide(*["Bug", "Leak"][: len(kinds)])})
+    agent = FakeAgent(
+        texts=["ok", "ok"],
+        verdicts=[make_verdicts(*kinds)],
+        reports=[[], reports],
+    )
+    result = deliver(make_runs(agent, max_iterations=2))
+    assert result["status"] == "unresolved"
+    assert fix_commits(root) == "1"
+
+
+def test_an_unchecked_finding_without_iterations_is_noted(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(verdicts=[make_verdicts("unconfirmed")])
+    result = deliver(make_runs(agent, max_iterations=1))
+    assert result["status"] == "unresolved"
+    assert "left unchecked" in posted(root)[0]
+
+
+def test_a_repeated_finding_gets_the_same_answer(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    first: dict[str, object] = {
+        "guide": guide("Dependency", "Bug"),
+        "inline": ["Rename", "Race"],
+    }
+    second: dict[str, object] = {
+        "guide": guide("Library"),
+        "inline": ["Name it", "Still racy"],
+    }
+    set_reviews(root, first, second)
+    verdicts = make_verdicts("architecture", "correct", "style", "unconfirmed")
+    # The reviewer may class a repeated one differently: the first class counts
+    again = make_verdicts("correct", "correct", "correct", repeats={1: 1, 2: 2, 3: 3})
+    agent = FakeAgent(
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        verdicts=[verdicts, again],
+        reports=[[], [NOT_REPRODUCED.model_copy(update={"id": 4})]],
+    )
+    facts: list[Mapping[str, object]] = []
+    runs = make_runs(agent)
+    journal = Journal(root / "journal.sqlite", facts.append)
+    runs = Runs(replace(runs.factory, journal=journal), runs.checkpointer)
+    result = deliver(runs)
+
+    assert result["status"] == "delivered"
+    assert agent.count("worker") == 2
+    assert [fact["fact"] for fact in facts].count("new_ticket") == 1
+    prompt = prompts_of(agent, "reviewer")[-1]
+    assert "<earlier_finding number=1 kind=architecture>" in prompt
+    assert "<earlier_finding number=2 kind=style>" in prompt
+    assert "<earlier_finding number=3 kind=unconfirmed>" in prompt
+    assert "Why it was not fixed: A test that passed" in prompt
+    answered = replies(root)
+    # Two answers of the first review, then the same two in the new threads
+    assert answered[2:] == answered[:2]
+    assert "new ticket" in posted(root)[-1]
+    assert "Reason 1" in posted(root)[-1]
+    assert not (root / "resolved.json").exists()
+
+
+def test_the_reviewer_is_told_every_class(root: Path, make_runs: MakeRuns) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(verdicts=[make_verdicts("false")])
+    deliver(make_runs(agent))
+    prompt = prompts_of(agent, "reviewer")[-1]
+    for kind in (
+        "correct",
+        "changes_spec",
+        "architecture",
+        "preexisting",
+        "style",
+        "false",
+        "unconfirmed",
+    ):
+        assert f"- `{kind}`:" in prompt
+    assert "by the spec, the code\nand the rules of the user and of the repo" in prompt
+    assert "+ok" in prompt
 
 
 def test_a_finding_that_changes_the_spec_goes_back_to_the_analyst(
     root: Path, make_runs: MakeRuns
 ) -> None:
-    set_reviews(root, ONE)
+    set_reviews(root, ONE, CLEAN)
     agent = FakeAgent(
         specs=[make_spec(), make_spec(criteria=["note.txt says ok 2"])],
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(8, changes_spec=True)],
+        verdicts=[make_verdicts("changes_spec")],
     )
     result = deliver(make_runs(agent))
 
@@ -278,12 +526,12 @@ def test_a_finding_that_changes_the_spec_goes_back_to_the_analyst(
 def test_a_revised_spec_with_something_to_decide_waits_for_the_user(
     root: Path, make_runs: MakeRuns, changes: dict[str, object]
 ) -> None:
-    set_reviews(root, ONE)
+    set_reviews(root, ONE, CLEAN)
     agent = FakeAgent(
         specs=[make_spec(), make_spec(**changes)],
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(8, changes_spec=True)],
+        verdicts=[make_verdicts("changes_spec")],
     )
     runs = make_runs(agent)
 
@@ -323,33 +571,20 @@ def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
 
 
 @pytest.mark.parametrize(
-    ("review", "value", "changes", "fixed"),
-    [
-        (ONE, 4, False, False),
-        (ONE, 5, False, True),
-        (ONE, 4, True, False),
-        ({"guide": guide(security="Token in the log")}, 4, False, False),
-        ({"guide": guide(security="Token in the log")}, 9, False, True),
-    ],
+    ("kind", "fixed"), [("correct", True), ("style", False), ("false", False)]
 )
-def test_the_factory_decides_on_every_finding(
-    root: Path,
-    make_runs: MakeRuns,
-    review: dict[str, object],
-    value: int,
-    changes: bool,
-    fixed: bool,
+def test_the_class_decides_on_every_finding(
+    root: Path, make_runs: MakeRuns, kind: Kind, fixed: bool
 ) -> None:
-    set_reviews(root, review)
+    set_reviews(root, {"guide": guide(security="Token in the log")}, CLEAN)
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(value, changes_spec=changes)],
+        verdicts=[make_verdicts(kind)],
     )
     assert deliver(make_runs(agent))["status"] == "delivered"
     assert remote_note(root) == ("ok 2" if fixed else "ok 1")
-    assert ("Review finding not fixed" in gh_log(root)) is not fixed
-    assert ("its fix changes the spec" in gh_log(root)) is changes
+    assert agent.count("worker") == (2 if fixed else 1)
 
 
 @pytest.mark.parametrize(
@@ -366,7 +601,7 @@ def test_a_failed_fix_goes_back_to_the_worker_without_pushing(
     root: Path, make_runs: MakeRuns, texts: list[str], reviews: list[Review]
 ) -> None:
     set_reviews(root, ONE, CLEAN)
-    agent = FakeAgent(texts=texts, reviews=reviews, scores=[make_scores(8)])
+    agent = FakeAgent(texts=texts, reviews=reviews, verdicts=[make_verdicts("correct")])
     result = deliver(make_runs(agent, max_iterations=3))
     assert result["status"] == "delivered"
     # The fix spends the iterations of the run
@@ -383,7 +618,7 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     agent = FakeAgent(
         texts=["ok 1", "bad"],
         reviews=[make_review()],
-        scores=[make_scores(8)],
+        verdicts=[make_verdicts("correct")],
     )
     result = deliver(make_runs(agent, max_iterations=2))
 
@@ -396,7 +631,7 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     assert gh_log(root).count("pr create") == 1
     assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
     # The pull request says that its finding stays
-    assert gh_log(root).count("Review finding not fixed (score 8/10)") == 1
+    assert gh_log(root).count("Review finding left unfixed") == 1
 
 
 def test_the_fixes_only_get_the_iterations_that_are_left(
@@ -406,7 +641,7 @@ def test_the_fixes_only_get_the_iterations_that_are_left(
     agent = FakeAgent(
         texts=["bad 1", "bad 2", "ok", "bad 3", "bad 4"],
         reviews=[make_review()],
-        scores=[make_scores(8)],
+        verdicts=[make_verdicts("correct")],
     )
     runs = make_runs(agent)
     result = deliver(runs)
@@ -424,7 +659,7 @@ def test_the_fixes_only_get_the_iterations_that_are_left(
         (4, "Review findings fixed"),
         (5, "Review findings fixed"),
     ]
-    review = ("Review received", "Review scored")
+    review = ("Review received", "Review classified")
     assert [s["iteration"] for s in steps if s["title"] in review] == [3, 3]
 
 
@@ -439,7 +674,9 @@ def test_findings_without_iterations_left_are_noted(
     if rejected_by == "reviewer":
         reviews.insert(0, make_review(met=False))
     agent = FakeAgent(
-        texts=texts[rejected_by], reviews=reviews, scores=[make_scores(8)]
+        texts=texts[rejected_by],
+        reviews=reviews,
+        verdicts=[make_verdicts("correct")],
     )
     limit = len(texts[rejected_by])
     result = deliver(make_runs(agent, max_iterations=limit))
@@ -455,8 +692,8 @@ def test_findings_without_iterations_left_are_noted(
     assert remote_note(root) == "ok"
     assert fix_commits(root) == "1"
     log = gh_log(root)
-    assert log.count("Review finding not fixed (score 8/10)") == 1
-    assert "**Why:** The run has no iterations left to finish the fix." in log
+    assert log.count("Review finding left unfixed") == 1
+    assert "the run has no iterations left." in log
     assert "pr close" not in log
 
 
@@ -467,7 +704,7 @@ def test_a_rejection_of_a_fix_spends_the_last_iteration(
     agent = FakeAgent(
         texts=["ok 1", "ok x"],
         reviews=[make_review(), make_review(met=False)],
-        scores=[make_scores(8)],
+        verdicts=[make_verdicts("correct")],
     )
     result = deliver(make_runs(agent, max_iterations=2))
 
@@ -477,20 +714,20 @@ def test_a_rejection_of_a_fix_spends_the_last_iteration(
     assert remote_note(root) == "ok 1"
 
 
-def test_every_finding_needs_a_score(root: Path, make_runs: MakeRuns) -> None:
+def test_every_finding_needs_a_class(root: Path, make_runs: MakeRuns) -> None:
     set_reviews(root, {"guide": guide("Bug", "Leak")})
-    agent = FakeAgent(scores=[make_scores(1), make_scores(1)])
+    unknown = make_verdicts("false", "false", repeats={1: 1})
+    agent = FakeAgent(verdicts=[make_verdicts("false"), unknown])
     runs = make_runs(agent)
-    with pytest.raises(FactoryError, match="did not score every finding"):
+    with pytest.raises(FactoryError, match="did not classify every finding"):
         deliver(runs)
-    agent.scores = [make_scores(1, 1)]
+    agent.verdicts = [make_verdicts("false", "false")]
     assert runs.retry("DEV-1")["status"] == "delivered"
 
 
-@pytest.mark.parametrize("value", [0, 11])
-def test_a_score_out_of_range_is_refused(value: int) -> None:
+def test_an_unknown_class_is_refused() -> None:
     with pytest.raises(ValidationError):
-        Score(id=1, score=value, changes_spec=False, reason="Why")
+        Verdict.model_validate({"id": 1, "kind": "minor", "reason": "Why"})
 
 
 @pytest.mark.parametrize("stage", ["blocked", "stopped", "push"])
@@ -501,7 +738,7 @@ def test_abandoning_leaves_the_pull_request_open(
     agent = FakeAgent(
         texts=["ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(8)],
+        verdicts=[make_verdicts("correct")],
         blocks=["", "No permission"] if stage == "blocked" else [],
     )
     runs = make_runs(agent, max_iterations=2)

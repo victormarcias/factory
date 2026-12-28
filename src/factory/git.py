@@ -37,6 +37,38 @@ class Comment(TypedDict):
     in_reply_to_id: NotRequired[int]
 
 
+class Thread(TypedDict):
+    """A review thread of a pull request."""
+
+    id: str
+    isResolved: bool
+    # Its first comment
+    comments: dict[str, list[dict[str, int]]]
+
+
+class ThreadPage(TypedDict):
+    data: dict[str, dict[str, dict[str, dict[str, list[Thread]]]]]
+
+
+THREADS_QUERY = """\
+query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 1) { nodes { databaseId } } }
+      }
+    }
+  }
+}
+"""
+RESOLVE_MUTATION = """\
+mutation($thread: ID!) {
+  resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } }
+}
+"""
+
+
 @dataclass(frozen=True)
 class Repo:
     path: Path
@@ -134,6 +166,39 @@ class Repo:
         """Answers an inline comment in its thread."""
         thread = f"pulls/{number}/comments/{comment_id}/replies"
         self.gh("api", f"repos/{{owner}}/{{repo}}/{thread}", f"--raw-field=body={body}")
+
+    def review_threads(self, number: str) -> dict[int, Thread]:
+        """The threads of the pull request, by the id of their first comment."""
+        found = self.gh(
+            "api",
+            "graphql",
+            "--paginate",
+            "--slurp",
+            "-F",
+            "owner={owner}",
+            "-F",
+            "repo={repo}",
+            "-F",
+            f"number={number}",
+            f"--raw-field=query={THREADS_QUERY}",
+        )
+        pages = cast(list[ThreadPage], json.loads(found or "[]"))
+        threads = [
+            thread
+            for page in pages
+            for thread in page["data"]["repository"]["pullRequest"]["reviewThreads"][
+                "nodes"
+            ]
+        ]
+        return {t["comments"]["nodes"][0]["databaseId"]: t for t in threads}
+
+    def resolve(self, thread_id: str) -> None:
+        self.gh(
+            "api",
+            "graphql",
+            f"--raw-field=thread={thread_id}",
+            f"--raw-field=query={RESOLVE_MUTATION}",
+        )
 
     def gh(self, *arguments: str) -> str:
         try:
