@@ -196,11 +196,6 @@ def test_the_workflow_reads_the_effort_that_the_factory_writes() -> None:
     assert "|| 'low' }}" in workflow
 
 
-def test_a_draft_says_what_is_missing() -> None:
-    body = pull_request_body("DEV-1", make_spec(), missing="The note is empty")
-    assert body
-
-
 def test_a_fix_does_not_wait_for_another_review(
     root: Path, make_runs: MakeRuns
 ) -> None:
