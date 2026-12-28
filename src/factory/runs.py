@@ -18,7 +18,7 @@ from factory.models import State
 from factory.settings import find_repo
 
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
-# Node visits, far above what the rounds of one call can use
+# Node visits, far above what the iterations of one call can use
 RECURSION_LIMIT = 1000
 # An answer already checked against the run: it only has to be carried out
 type Work = Callable[[], None]
@@ -71,10 +71,17 @@ class Runs:
         try:
             self.graph.invoke(value, self.config(ticket))
         except Exception as error:
-            if failed := self.snapshot(ticket).next:
+            snapshot = self.snapshot(ticket)
+            if failed := snapshot.next:
                 detail = sections(step=failed[0], error=str(error))
                 stage = stage_of(failed[0])
-                self.journal.add(ticket.upper(), stage, "Step failed", detail)
+                self.journal.add(
+                    ticket.upper(),
+                    stage,
+                    "Step failed",
+                    detail,
+                    iteration=snapshot.values.get("iteration", 0),
+                )
                 self.journal.fact(
                     ticket.upper(), "stopped", step=failed[0], reason=str(error)
                 )
@@ -142,7 +149,13 @@ class Runs:
         stage = stage_of(self.snapshot(ticket).next[0])
         detail = sections(note=note)
         if action == "approve" and state.spec:
-            self.journal.add(state.ticket, stage, "Spec approved", detail)
+            self.journal.add(
+                state.ticket,
+                stage,
+                "Spec approved",
+                detail,
+                iteration=state.iteration,
+            )
             self.journal.fact(
                 state.ticket,
                 "spec_approved",
@@ -150,7 +163,8 @@ class Runs:
                 detail=spec_sections(state.spec, state.repo),
             )
             return
-        self.journal.add(state.ticket, stage, f"Decision: {action}", detail)
+        title = f"Decision: {action}"
+        self.journal.add(state.ticket, stage, title, detail, iteration=state.iteration)
         self.journal.fact(state.ticket, "decision", action=action, note=note)
 
     def failed_step(self, ticket: str) -> Work:
@@ -175,7 +189,7 @@ class Runs:
         snapshot, state = self.snapshot(ticket), self.state(ticket)
         report: dict[str, object] = {
             "ticket": state.ticket,
-            "rounds": state.rounds,
+            "iterations": state.iteration,
             "list_price_usd": round(state.cost_usd, 2),
         }
         if waiting := self.waiting(snapshot):

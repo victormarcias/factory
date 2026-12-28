@@ -30,8 +30,12 @@ stops the run before anything starts.
 - The stages Spec, Worker, Checks, Reviewer and Ready for Approval filter the
   steps. In the last one, the pull request waits for the user, with links to it
   and to the ticket. Each step has its time. One with detail opens to show it:
-  the spec, the files that a round touched, why the round started and what
+  the spec, the files that an iteration touched, why it started and what
   changed in it.
+- Next to the status, the header shows the iteration of the run, as in
+  `delivered · 2 of 5 iterations`.
+- A line marked `Iteration <n>` separates the steps of each iteration from the
+  ones before it. With a stage chosen, it shows only between visible steps.
 - The page updates itself, and keeps the chosen stage and the open steps.
 - The Spec stage shows the ticket, each spec that the analyst wrote and each
   change that the user asked for. The spec is approved in the chat, and the page
@@ -45,11 +49,15 @@ stops the run before anything starts.
 
 The server takes answers only from its own page and from the command line.
 
-## Round limit
+## Iteration limit
 
-After 5 rejected rounds the run ends as `unresolved`, with the reason of the
-last rejection. It asks nothing, and the repo returns to the base branch. A
-round where the worker was blocked does not count.
+An iteration is one pass of the flow: worker, checks, reviewer and, with a pull
+request open, its review. A run has 5 at most, from start to end. Failed checks,
+a rejection of the reviewer and review findings to fix each start the next one.
+A blocked worker that goes on and a retried step stay in the same iteration.
+
+With no iteration left, the run ends as `unresolved`, with the reason. It asks
+nothing, and the repo returns to the base branch.
 
 - Without a pull request, the work is committed, pushed and opened as a draft
   that says what is missing. Work that the commit hook rejects, or that has
@@ -57,6 +65,8 @@ round where the worker was blocked does not count.
   change.
 - With a pull request, the unfinished fix goes to a Git stash, and the pull
   request stays as it was.
+- With review findings to fix, each one is noted on the pull request as not
+  fixed.
 
 ## Review
 
@@ -73,16 +83,19 @@ can write the review.
 
 The reviewer scores each finding of the review from 1 to 10:
 
-| Finding                  | What happens              |
-| ------------------------ | ------------------------- |
-| 5 or more                | The worker fixes it       |
-| Less than 5              | Noted on the pull request |
-| Its fix changes the spec | Noted on the pull request |
+| Finding                 | What happens              |
+| ----------------------- | ------------------------- |
+| 5 or more               | The worker fixes it       |
+| Less than 5             | Noted on the pull request |
+| 5 or more, changes spec | Goes back to the analyst  |
 
 - The note on the pull request says why the finding was not fixed. A finding on
   a line is answered in its own thread, and any other in a new comment.
+- A finding that changes the spec starts an iteration at the analyst, who
+  updates the spec for the same pull request. The run pauses for the user only
+  when the new spec has open questions or new commands.
 - A fix passes the checks and the reviewer, and is pushed to the same pull
-  request. Its rounds count from zero.
+  request. Its iterations count towards the limit of the run.
 - The run ends after the fix, without waiting for another review.
 - Abandoning leaves the pull request open and stashes the unfinished fix.
 
@@ -146,7 +159,7 @@ uv run factory log DEV-12 --file DEV-12-factory-log.json
 
 `stdout` has one JSON line for each fact of the run, as it happens: spec
 written, spec approved, stop, decision, pull request and the reason of each
-rejected round. The last line is the result. The progress goes to `stderr`.
+rejected iteration. The last line is the result. The progress goes to `stderr`.
 
 `list_price_usd` is what the agent calls would cost at the API list price.
 

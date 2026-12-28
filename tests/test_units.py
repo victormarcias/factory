@@ -98,6 +98,6 @@ def test_rules_join_the_shared_and_repo_files(tmp_path: Path) -> None:
 
 
 def test_the_example_config_is_valid(tmp_path: Path) -> None:
-    assert load_settings(ROOT / "config.example.toml").max_rounds == 5
+    assert load_settings(ROOT / "config.example.toml").max_iterations == 5
     with pytest.raises(FactoryError, match=r"config\.example\.toml"):
         load_settings(tmp_path / "config.toml")

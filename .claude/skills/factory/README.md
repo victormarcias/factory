@@ -2,7 +2,7 @@
 
 `/factory DEV-12` turns a Linear ticket into a pull request: an analyst agent
 writes a spec, the user approves it in the chat, and a worker and a reviewer
-agent iterate up to 5 rounds. With PR Agent in the repo, the reviewer also
+agent work in up to 5 iterations. With PR Agent in the repo, the reviewer also
 chooses the effort of its review and scores the findings, and the worker fixes
 them. The user checks the pull request and merges it. The page of the run is
 open from the start, and the other pauses are answered there. `/factory log

@@ -123,11 +123,12 @@ class State(Strict):
     branch: str = ""
     spec: Spec | None = None
     note: str = ""
-    rounds: int = 0
+    # The pass of the whole flow. 0 before the first one.
+    iteration: int = 0
     limit: int = 0
-    # The working tree as the last round of the worker left it
+    # The working tree as the last iteration of the worker left it
     tree: str = ""
-    # Why the last round was rejected. Empty means it passed.
+    # Why the last iteration was rejected. Empty means it passed.
     feedback: str = ""
     # What stops the worker. Empty while it can go on.
     blocked: str = ""
@@ -135,6 +136,8 @@ class State(Strict):
     effort: str = ""
     effort_reason: str = ""
     decision: str = ""
+    # A review finding sent the spec back to the analyst
+    revising: bool = False
     outcome: str = ""
     pr_url: str = ""
     # Last commit pushed to a pull request that gets a review

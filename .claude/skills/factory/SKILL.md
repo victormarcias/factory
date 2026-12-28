@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 iterations, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -66,7 +66,7 @@ is one comment on the ticket, in short lines:
 | `fact`          | Comment                                          |
 | --------------- | ------------------------------------------------ |
 | `spec_approved` | The approved spec                                |
-| `rejected`      | The round and why it was rejected                |
+| `rejected`      | The iteration and why it was rejected            |
 | `stopped`       | What stopped the run and why                     |
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
@@ -74,7 +74,8 @@ is one comment on the ticket, in short lines:
 The user answers these pauses on the page: a blocked worker and a failed step,
 also when the analyst fails. When a `stopped` fact arrives, show its reason in
 the chat with the URL of the page. The factory decides on the findings of the
-review.
+review. One that changes the spec sends it back to the analyst: with a new
+`spec_written` fact, follow "The spec" again.
 
 ## The result
 
@@ -82,9 +83,9 @@ The last line of the process that serves the page is a JSON object with a
 `status`.
 
 - `delivered`: move the ticket to the team's "in review" state, or leave it in
-  progress if there is none. Give the user the link, the rounds and the list
-  price.
-- `unresolved`: the rounds ran out. Show `reason` in one or two lines. With
+  progress if there is none. Give the user the link, the iterations and the
+  list price.
+- `unresolved`: the iterations ran out. Show `reason` in one or two lines. With
   `pr_url`, move the ticket to "in review"; without it, move it back to the
   state it had and say that the work is in the repo's Git stash.
 - `abandoned`: the same ticket states as `unresolved`.

@@ -10,7 +10,7 @@ prototypes_dir = "prototypes"
 # Optional: where the page of a run links its ticket
 # ticket_url = "https://tracker.example/issue/{ticket}"
 
-max_rounds = 5
+max_iterations = 5
 agent_timeout_minutes = 30
 command_timeout_minutes = 15
 

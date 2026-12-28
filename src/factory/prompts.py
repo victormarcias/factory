@@ -35,12 +35,19 @@ read.
 
 - `score` is the severity, from 1 to 10. A finding that is wrong scores 1.
 - Set `changes_spec` when fixing the finding changes the approved spec: it goes
-  against a criterion, or asks for behavior that no criterion covers.
-- A finding that scores less than 5 or changes the spec is not fixed, and its
-  `reason` is posted on the pull request for the user. Say there whether the
+  against a criterion, or asks for behavior that no criterion covers. From 5
+  on, such a finding sends the spec back to the analyst.
+- A finding that scores less than 5 is not fixed, and its `reason` is posted
+  on the pull request for the user. Say there whether the
   finding is right, what happens if it stays, and what is wrong with the
   suggested fix, if anything is.
 - Answer every finding, with its number as `id`.
+"""
+
+SPEC_REVISION = """\
+The review of the pull request left findings that the previous spec does not
+allow to fix. Update the spec so that its criteria cover their fix. Keep the
+rest, with the same mode and path. Ask only what the findings leave open.
 """
 
 WORKER = """\
@@ -129,6 +136,10 @@ def analyst_prompt(
     )
 
 
+def revision_note(findings: list[str]) -> str:
+    return join(SPEC_REVISION, section("review_findings", "\n\n".join(findings)))
+
+
 def scores_prompt(spec: Spec, rules: str, findings: list[str], note: str) -> str:
     numbered = [
         f"<finding id={number}>\n{text}\n</finding>"
@@ -149,7 +160,7 @@ def worker_prompt(
         if findings
         else "",
         section("review_findings", "\n\n".join(findings)),
-        "The last round was rejected. The working tree has that attempt: fix it."
+        "The last iteration was rejected. The working tree has that attempt: fix it."
         if feedback
         else "",
         section("rejection", feedback),
