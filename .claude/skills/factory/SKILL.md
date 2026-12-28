@@ -30,19 +30,20 @@ start.
 
 1. Without a ticket id, ask for it. Without a Linear connector in the session,
    stop and say so.
-2. Run `status <ticket>`. A run that is `waiting` for its spec goes to "The
+2. Upload every pending log, as "Saving the log" says.
+3. Run `status <ticket>`. A run that is `waiting` for its spec goes to "The
    spec"; another `waiting` or `stopped` run goes to "A run without a
    process". An error that says it has no run is the normal case.
-3. Read the ticket: title, description, comments and labels. The label of the
+4. Read the ticket: title, description, comments and labels. The label of the
    `Repo` group is the repo. No label means a new prototype.
-4. Write the title, description and comments to
+5. Write the title, description and comments to
    `$PROJECTS_ROOT/factory/data/<ticket>.md`, as they are.
-5. Move the ticket to the team's "in progress" state.
-6. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
+6. Move the ticket to the team's "in progress" state.
+7. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
    for a prototype.
-7. Give the user the URL of the page, printed after `Dashboard:`, as soon as it
+8. Give the user the URL of the page, printed after `Dashboard:`, as soon as it
    appears.
-8. Follow the output of the process. The `spec_written` fact goes to "The spec".
+9. Follow the output of the process. The `spec_written` fact goes to "The spec".
 
 ## The spec
 
@@ -79,7 +80,8 @@ review. One that changes the spec sends it back to the analyst: with a new
 ## The result
 
 The last line of the process that serves the page is a JSON object with a
-`status`.
+`status`. With `delivered`, `unresolved` or `abandoned`, the run ended: upload
+its log as "Saving the log" says.
 
 - `delivered`: move the ticket to the team's "in review" state, or leave it in
   progress if there is none. Give the user the link, the iterations and the
@@ -104,6 +106,25 @@ pull request. Only the user answers the questions of a spec or a blocked worker,
 and only the user abandons.
 Comments on the ticket start with 🤖.
 
+## Saving the log
+
+The program writes the log of a run that ends to
+`$PROJECTS_ROOT/factory/data/<ticket>-factory-log.json`. Every file in that
+folder whose name ends in `factory-log.json` is a pending log. A ticket with
+more than one has the others as `<ticket>-<number>-factory-log.json`.
+
+Upload the log as soon as its run ends, with any of its three statuses. Upload
+all the pending ones on every `/factory <ticket>`, before starting or resuming
+the run. Do it without asking and without waiting for the merge.
+
+1. With the Linear connector, attach the file to the ticket that starts its
+   name, as a new attachment titled `<ticket>-factory-log.json`. Never replace
+   an earlier attachment, and never put the content of the log in the
+   description or in a comment.
+2. Read the attachments of the ticket. Delete the local file only after
+   confirming that it is attached there. A log that could not be uploaded stays
+   in the folder: say so and go on.
+
 ## The log of a run
 
 `/factory log <ticket>` opens the page of a past run in the browser. It starts
@@ -113,7 +134,7 @@ nothing and changes nothing on the ticket.
    `factory-log.json`, one for each run. With more than one, ask which with a
    multiple-choice question, by date.
 2. Download it right away, because its URL expires, to
-   `$PROJECTS_ROOT/factory/data/<ticket>-factory-log.json`:
+   `$PROJECTS_ROOT/factory/data/<ticket>-past-run.json`:
    `curl -fsSL -o <that file> "<url>"`.
 3. Run `log <ticket> --file <that file>`. When the ticket has no log, run
    `log <ticket>`, which reads the local history.

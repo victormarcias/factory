@@ -2,7 +2,6 @@
 
 import json
 import queue
-import re
 import socket
 import threading
 from collections.abc import Callable, Generator, Mapping
@@ -12,13 +11,11 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, TypedDict, cast
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from factory.errors import Busy, FactoryError
-from factory.journal import stage_of
-from factory.models import Spec
 from factory.runs import Runs, Work
 from factory.settings import ROOT
 
@@ -73,19 +70,6 @@ class Refused(Exception):
 
 def choice(action: str, label: str, effect: str) -> Choice:
     return {"action": action, "label": label, "effect": effect}
-
-
-def pr_link(url: str) -> str:
-    """The pull request in the review tool."""
-    parts = urlsplit(url)
-    if parts.netloc != "github.com":
-        return url
-    return urlunsplit(parts._replace(netloc="linear.review"))
-
-
-def first_sentence(text: str) -> str:
-    """The text in its shortest form, for the header of the page."""
-    return re.split(r"(?<=[.!?])\s", " ".join(text.split()), maxsplit=1)[0]
 
 
 def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
@@ -186,32 +170,9 @@ class Board:
         self.closed.set()
 
     def view(self) -> dict[str, object]:
-        ticket = self.ticket.upper()
         with self.lock:
             status, reason, pause = self.status, self.reason, self.pause
-        steps = self.runs.journal.steps(ticket)
-        urls = [step["url"] for step in steps if step["url"]]
-        snapshot = self.runs.snapshot(ticket)
-        values = snapshot.values.get("spec")
-        spec = Spec.model_validate(values) if values else None
-        template = self.runs.factory.settings.ticket_url
-        return {
-            "ticket": ticket,
-            "ticket_link": template.replace("{ticket}", ticket),
-            "title": spec.title if spec else "",
-            "summary": first_sentence(spec.summary) if spec else "",
-            "run": self.runs.journal.run_id(ticket),
-            "status": status,
-            # Where the run is now. Empty when it ended
-            "stage": stage_of(snapshot.next[0]) if snapshot.next else "",
-            "ended": status not in {"running", "waiting", "stopped"},
-            "reason": reason,
-            "iteration": snapshot.values.get("iteration", 0),
-            "limit": snapshot.values.get("limit", 0),
-            "pr_link": pr_link(urls[-1]) if urls else "",
-            "steps": steps,
-            "pause": pause,
-        }
+        return self.runs.view(self.ticket, status, reason, pause)
 
     @contextmanager
     def stream(self) -> Generator[None]:
@@ -397,6 +358,7 @@ def serve_run(
             if not runs.snapshot(ticket).next:
                 report = runs.report(ticket)
                 board.end(report)
+                runs.keep_log(ticket, board.status, board.reason)
                 return report
             work = board.wait_for_answer(error)
 

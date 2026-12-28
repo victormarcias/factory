@@ -1,6 +1,9 @@
 # factory
 
-`/factory DEV-12` turns a Linear ticket into a pull request: an analyst agent
+`/factory DEV-12` turns a Linear ticket into a pull request. When the run ends,
+its log is written to the `data/` folder of the factory, attached to the ticket
+without asking, and deleted from the folder. A log that is still there is
+pending, and the next `/factory <ticket>` uploads it. In a run, an analyst agent
 writes a spec, the user answers its open questions in the chat, and a worker
 and a reviewer agent work in up to 5 iterations. With PR Agent in the repo, the
 reviewer also chooses the effort of its review and scores the findings, and

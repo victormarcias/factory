@@ -13,6 +13,10 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   pause without buttons: `resume` sends its answer to the process that serves
   the run, or carries it out when there is none. `journal.py` keeps the steps of
   each run and prints its facts, one JSON line each.
+- `view.py` builds the state of a run for its page and its log. `journal.py`
+  writes the log to `data/<ticket>-factory-log.json`, once, when the run ends or
+  before a new start deletes its steps. The `factory` skill attaches it to the
+  ticket, deletes the local copy once attached and uploads the pending ones.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
 - `graph.py` writes the effort of the review in the pull request, and
