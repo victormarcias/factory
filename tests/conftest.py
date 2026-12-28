@@ -242,6 +242,14 @@ class FakeAgent:
         return sum(1 for name, _ in self.calls if name == model)
 
 
+@pytest.fixture(autouse=True)
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The addresses that a run opens, in place of the browser."""
+    urls: list[str] = []
+    monkeypatch.setattr("webbrowser.open", urls.append)
+    return urls
+
+
 @pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Two repos with a remote each, and a fake gh."""

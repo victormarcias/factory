@@ -22,8 +22,8 @@ Abandoned work goes to a Git stash.
 ## Dashboard
 
 From `start` until the run ends, the program serves a page on
-`http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
-busy port stops the run before anything starts.
+`http://localhost:8001`, prints its URL and opens it in the browser. A busy port
+stops the run before anything starts.
 
 - The header shows the ticket, with a link to it, the title of the spec and a
   one-sentence summary.

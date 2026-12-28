@@ -6,6 +6,7 @@ import fcntl
 import json
 import sqlite3
 import sys
+import webbrowser
 from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -107,6 +108,7 @@ def execute_here(
                 lock.write(url)
                 lock.flush()
                 log(f"Dashboard: {url}")
+                webbrowser.open(url)
 
             return serve_run(runs, options.ticket, prepare, announce, port)
 

@@ -67,7 +67,7 @@ class Page:
         body: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> HTTPResponse:
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=30)
+        connection = HTTPConnection("localhost", self.port, timeout=30)
         connection.request(method, path, body, headers or {})
         return connection.getresponse()
 
@@ -288,7 +288,7 @@ def test_answers_from_elsewhere_or_out_of_place_are_refused(
         number = stopped["pause"]["id"]
         retry = {"pause": number, "action": "retry"}
         assert page.post(retry, Origin="http://evil.example")[0] == 403
-        assert page.post(retry, Origin=f"http://localhost:{page.port}")[0] == 403
+        assert page.post(retry, Origin=f"http://127.0.0.1:{page.port}")[0] == 403
         assert page.post(retry, Host="evil.example")[0] == 403
         assert page.request("GET", "/events", headers={"Host": "a"}).status == 403
         no_origin = page.request("POST", "/answer", json.dumps(retry))
@@ -308,7 +308,7 @@ def test_answers_from_elsewhere_or_out_of_place_are_refused(
 
 def test_the_server_listens_only_on_the_loopback(make_runs: MakeRuns) -> None:
     with serving(make_runs(FakeAgent())) as page:
-        assert page.url == f"http://127.0.0.1:{page.port}"
+        assert page.url == f"http://localhost:{page.port}"
         html = page.request("GET", "/")
         assert html.status == 200
         assert html.read() == PAGE.read_bytes()
@@ -346,6 +346,22 @@ def test_a_busy_port_stops_before_any_agent(
             )
     assert agent.calls == []
     assert git(root / "app", "branch", "--list", "feature/*") == ""
+
+
+def test_start_opens_the_page(
+    root: Path,
+    make_runs: MakeRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[str],
+) -> None:
+    agent = FakeAgent()
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
+    with started(run, monkeypatch) as page:
+        state = page.pause("spec")
+        assert opened == [page.url]
+        assert state["summary"] == "Adds a note."
+        run("resume", "dev-1", "abandon")
+        page.state(ended)
 
 
 @pytest.mark.parametrize(

@@ -23,6 +23,8 @@ from factory.runs import Runs, Work
 from factory.settings import ROOT
 
 HOST = "127.0.0.1"
+# The name of the loopback interface in the address of the page
+NAME = "localhost"
 PORT = 8001
 PAGE = Path(__file__).with_name("page.html")
 ICON = ROOT / "favicon.png"
@@ -237,7 +239,7 @@ class Server(ThreadingHTTPServer):
 
     @property
     def origin(self) -> str:
-        return f"http://{HOST}:{self.server_port}"
+        return f"http://{NAME}:{self.server_port}"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -275,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_refusal(error)
 
     def check_host(self) -> None:
-        if self.headers.get("Host") != f"{HOST}:{self.app.server_port}":
+        if self.headers.get("Host") != f"{NAME}:{self.app.server_port}":
             raise Refused(HTTPStatus.FORBIDDEN, "Unknown host.")
 
     def read_reply(self) -> Reply:
@@ -328,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def listening(port: int) -> bool:
     try:
-        with socket.create_connection((HOST, port), timeout=1):
+        with socket.create_connection((NAME, port), timeout=1):
             return True
     except OSError:
         return False
