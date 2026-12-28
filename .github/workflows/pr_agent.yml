@@ -42,5 +42,9 @@ jobs:
           github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize"]'
           pr_reviewer.num_max_findings: "100"
           pr_reviewer.enable_risk_checks: "false"
+          pr_reviewer.extra_instructions: >-
+            Review the tests that the pull request adds. Report as a finding of
+            the review each new test that proves nothing: one that would still
+            pass if the behavior it claims to cover were broken.
           pr_code_suggestions.num_code_suggestions_per_chunk: "5"
           pr_code_suggestions.committable_code_suggestions: "true"
