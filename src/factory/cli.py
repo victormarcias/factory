@@ -14,8 +14,8 @@ from typing import TextIO
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory.agent import CliAgent
-from factory.dashboard import PORT, busy_message, serve_run
-from factory.errors import FactoryError
+from factory.dashboard import PORT, answer_spec, serve_run
+from factory.errors import Busy, FactoryError
 from factory.graph import Factory, log
 from factory.journal import Journal
 from factory.runs import Runs, Work
@@ -26,7 +26,7 @@ def parser() -> argparse.ArgumentParser:
     main = argparse.ArgumentParser(prog="factory", description=__doc__)
     commands = main.add_subparsers(dest="command", required=True)
 
-    start = commands.add_parser("start", help="write the spec of a ticket")
+    start = commands.add_parser("start", help="run a ticket from its spec on")
     start.add_argument("ticket")
     start.add_argument("--repo", help="repo to change; none means a prototype")
     start.add_argument(
@@ -59,7 +59,7 @@ def single_run(folder: Path) -> Generator[TextIO]:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             file.seek(0)
-            raise FactoryError(busy_message(file.read().strip())) from error
+            raise Busy(file.read().strip()) from error
         file.truncate(0)
         try:
             yield file
@@ -67,20 +67,19 @@ def single_run(folder: Path) -> Generator[TextIO]:
             file.truncate(0)
 
 
-def run_alone(runs: Runs, ticket: str, work: Work) -> dict[str, object]:
-    """Carries out an answer that leaves the run at its spec, with no page."""
-    try:
-        work()
-    except Exception as failure:
-        if not runs.snapshot(ticket).next:
-            raise
-        reason = str(failure) or type(failure).__name__
-        return {**runs.report(ticket), "reason": reason}
-    return runs.report(ticket)
-
-
 def execute(
     options: argparse.Namespace, data: Path = ROOT / "data", port: int = PORT
+) -> dict[str, object]:
+    try:
+        return execute_here(options, data, port)
+    except Busy as busy:
+        if options.command != "resume" or not busy.url:
+            raise
+        return answer_spec(busy.url, options.ticket, options.action, options.note)
+
+
+def execute_here(
+    options: argparse.Namespace, data: Path, port: int
 ) -> dict[str, object]:
     settings = load_settings()
     data.mkdir(exist_ok=True)
@@ -109,11 +108,6 @@ def execute(
                 lock.flush()
                 log(f"Dashboard: {url}")
 
-            action = "retry" if options.command == "retry" else None
-            if options.command == "resume":
-                action = options.action
-            if not (action and runs.needs_page(options.ticket, action)):
-                return run_alone(runs, options.ticket, prepare())
             return serve_run(runs, options.ticket, prepare, announce, port)
 
 

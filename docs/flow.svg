@@ -101,7 +101,7 @@
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
   <text class="s mid" x="420" y="376">5 or more: fixed once</text>
 
-  <text class="s" x="30" y="528">Blocked worker: asks on 127.0.0.1:8001</text>
+  <text class="s" x="30" y="528">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
   <text class="s" x="30" y="551">Below 5, or a spec change: noted on the PR</text>
 
   <!-- Legend -->

@@ -20,8 +20,6 @@ from factory.settings import find_repo
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the rounds of one call can use
 RECURSION_LIMIT = 1000
-# Nodes before the spec is approved
-SPEC_NODES = ("analyst", "approve_spec")
 # An answer already checked against the run: it only has to be carried out
 type Work = Callable[[], None]
 
@@ -29,7 +27,11 @@ type Work = Callable[[], None]
 class Waiting(TypedDict):
     """What an interrupted run shows. The rest depends on what it waits for."""
 
+    waiting_for: str
     actions: list[str]
+    repo: str
+    # The spec, when the run waits for its approval
+    spec: NotRequired[dict[str, object]]
     # What blocks the worker, when that is why the run waits
     reason: NotRequired[str]
 
@@ -93,17 +95,14 @@ class Runs:
         )
         # A new run has an empty history and its own id
         self.journal.begin(first.ticket)
+        detail = sections(ticket=request)
+        self.journal.add(first.ticket, "Spec", "Ticket received", detail)
 
         def work() -> None:
             self.checkpointer.delete_thread(first.ticket)
             self.advance(ticket, first)
 
         return work
-
-    def needs_page(self, ticket: str, action: str) -> bool:
-        """Whether the answer takes the run past its spec."""
-        pending = self.snapshot(ticket).next
-        return action == "approve" or bool(pending) and pending[0] not in SPEC_NODES
 
     def answer(self, ticket: str, action: str, note: str = "") -> Work:
         """Checks the answer against the pause of the run, without changing it."""
