@@ -33,7 +33,7 @@ FIX_SCORE = 5
 # Characters of a diff that the history keeps
 HISTORY_DIFF_LIMIT = 20_000
 # Why an accepted finding stays unfixed once the run is at its limit
-NO_ITERATIONS = "No iterations are left."
+NO_ITERATIONS = "The run has no iterations left to finish the fix."
 
 
 def log(text: str) -> None:
@@ -340,6 +340,14 @@ class Factory:
         branch = self.run_branch(state)
         url, blocker = state.pr_url, ""
         if url:
+            self.note_on_pr(
+                state,
+                [
+                    f.model_copy(update={"reason": NO_ITERATIONS})
+                    for f in state.findings
+                    if f.accepted
+                ],
+            )
             branch.abandon(f"factory {state.ticket}", state.head)
         else:
             url, blocker = self.open_draft(state, branch)
@@ -439,14 +447,8 @@ class Factory:
         raise FactoryError("The reviewer did not score every finding.")
 
     def apply_review(self, state: State) -> Update:
-        spent = state.iteration >= state.limit
-        unfixed = [
-            f.model_copy(update={"reason": NO_ITERATIONS}) if f.accepted else f
-            for f in state.findings
-            if spent or not f.accepted
-        ]
-        self.note_on_pr(state, unfixed)
-        if spent and state.accepted_findings:
+        self.note_on_pr(state, [f for f in state.findings if not f.accepted])
+        if state.iteration >= state.limit and state.accepted_findings:
             return {"feedback": "\n\n".join(state.accepted_findings)}
         revising = any(f.accepted and f.changes_spec for f in state.findings)
         return {"revising": revising, "note": ""}

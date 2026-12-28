@@ -395,6 +395,8 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     assert fix_commits(root) == "1"
     assert gh_log(root).count("pr create") == 1
     assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
+    # The pull request says that its finding stays
+    assert gh_log(root).count("Review finding not fixed (score 8/10)") == 1
 
 
 def test_the_fixes_only_get_the_iterations_that_are_left(
@@ -454,7 +456,7 @@ def test_findings_without_iterations_left_are_noted(
     assert fix_commits(root) == "1"
     log = gh_log(root)
     assert log.count("Review finding not fixed (score 8/10)") == 1
-    assert "**Why:** No iterations are left." in log
+    assert "**Why:** The run has no iterations left to finish the fix." in log
     assert "pr close" not in log
 
 
