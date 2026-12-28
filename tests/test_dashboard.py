@@ -711,7 +711,8 @@ def test_a_history_saved_without_iterations_is_read(make_runs: MakeRuns) -> None
             "INSERT INTO steps (ticket, step) VALUES (?, ?)", ("DEV-1", old)
         )
 
-    assert runs.journal.steps("DEV-1")[-1]["iteration"] == 0
+    last = runs.journal.steps("DEV-1")[-1]
+    assert (last["title"], last["iteration"]) == ("Old", 0)
     # Before the first iteration there is no counter
     view = Board(runs, "dev-1").view()
     assert (view["iteration"], view["limit"]) == (0, 0)
