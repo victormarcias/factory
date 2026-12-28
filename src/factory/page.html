@@ -113,13 +113,37 @@
         opacity: 1;
       }
       .stage.now {
+        position: relative;
         opacity: 1;
         border-width: 2px;
-        animation: pulse 1.6s ease-in-out infinite;
+        border-color: color-mix(in srgb, var(--c) 25%, transparent);
       }
-      @keyframes pulse {
-        50% {
-          box-shadow: 0 0 16px var(--c);
+      .stage.now::before {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        padding: 2px;
+        border-radius: 10px;
+        background: conic-gradient(
+          from var(--led),
+          transparent 70%,
+          var(--c) 97%,
+          transparent
+        );
+        mask:
+          linear-gradient(#000 0 0) content-box exclude,
+          linear-gradient(#000 0 0);
+        pointer-events: none;
+        animation: led 2.4s linear infinite;
+      }
+      @property --led {
+        syntax: "<angle>";
+        inherits: false;
+        initial-value: 0deg;
+      }
+      @keyframes led {
+        to {
+          --led: 360deg;
         }
       }
       .stage.selected {
