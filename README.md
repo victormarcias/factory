@@ -79,7 +79,8 @@ The reviewer scores each finding of the review from 1 to 10:
 | Less than 5              | Noted on the pull request |
 | Its fix changes the spec | Noted on the pull request |
 
-- The note on the pull request says why the finding was not fixed.
+- The note on the pull request says why the finding was not fixed. A finding on
+  a line is answered in its own thread, and any other in a new comment.
 - A fix passes the checks and the reviewer, and is pushed to the same pull
   request. Its rounds count from zero.
 - The run ends after the fix, without waiting for another review.

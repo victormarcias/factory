@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -141,7 +142,10 @@ def test_high_scores_are_fixed_and_pushed_to_the_same_pull_request(
     # Only the finding that stays says why
     assert "**Why:** Reason 3" in gh_log(root)
     assert "Reason 1" not in gh_log(root)
-    assert "**Suggestion:** Rename" in gh_log(root)
+    # An inline finding is answered in its thread, which already shows it
+    assert "pulls/1/comments/100/replies" in gh_log(root)
+    assert "pr comment" not in gh_log(root)
+    assert "**Suggestion:** Rename" not in gh_log(root)
     # The reviewer sees the whole change of the pull request
     last = prompts_of(agent, "reviewer")[-1]
     assert "new file mode" in last
@@ -156,6 +160,25 @@ def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
     assert result["rounds"] == 1
     assert agent.count("worker") == 1
     assert "not fixed (score 1/10)" in gh_log(root)
+
+
+def test_each_finding_is_answered_once_where_it_is(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, {"guide": guide("Bug"), "inline": ["Rename", "Move"]})
+    scores = make_scores(1, 2, 2)
+    for score in scores.scores:
+        score.reason = "Same reason"
+    runs = make_runs(FakeAgent(scores=[scores]))
+    deliver(runs)
+    state = runs.state("DEV-1")
+    # A repeated step
+    runs.factory.apply_review(state)
+
+    replies = json.loads((root / "replies.json").read_text())
+    assert [reply["in_reply_to_id"] for reply in replies] == [100, 101]
+    [note] = json.loads((root / "posted.json").read_text())
+    assert "About Bug" in note["body"]
 
 
 def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> None:
@@ -216,6 +239,7 @@ def test_a_fix_does_not_wait_for_another_review(
 def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
     def comment(kind: str, body: str, commit: str = "new") -> Comment:
         return {
+            "id": 7,
             "user": {"type": kind},
             "body": body,
             "updated_at": "2026-01-02T00:00:00Z",
@@ -233,9 +257,10 @@ def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
         comment("Bot", "**Suggestion:** Current"),
         comment("Bot", "Leak\n<!-- pr-agent-key-issue-location: 1 -->"),
     ]
-    assert read_findings(comments, inline, "new", since) == [
-        "note.txt:1\n**Suggestion:** Current",
-        "note.txt:1\nLeak\n<!-- pr-agent-key-issue-location: 1 -->",
+    findings = read_findings(comments, inline, "new", since) or []
+    assert [(f.id, f.text, f.comment_id) for f in findings] == [
+        (1, "note.txt:1\n**Suggestion:** Current", 7),
+        (2, "note.txt:1\nLeak\n<!-- pr-agent-key-issue-location: 1 -->", 7),
     ]
     assert read_findings([comment("User", guide())], [], "new", since) is None
 

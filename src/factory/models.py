@@ -101,6 +101,8 @@ class Finding(Strict):
 
     id: int
     text: str
+    # The inline comment that holds it. Empty for one of the main review.
+    comment_id: int | None = None
     # Empty until the reviewer scores it
     score: int | None = None
     changes_spec: bool = False
