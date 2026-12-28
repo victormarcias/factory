@@ -134,6 +134,8 @@ class State(Strict):
     effort: str = ""
     effort_reason: str = ""
     decision: str = ""
+    # A review finding sent the spec back to the analyst
+    revising: bool = False
     outcome: str = ""
     pr_url: str = ""
     # Last commit pushed to a pull request that gets a review

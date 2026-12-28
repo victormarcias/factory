@@ -213,6 +213,63 @@ def test_a_fix_does_not_wait_for_another_review(
     assert agent.count("reviewer") == 3
 
 
+def test_a_finding_that_changes_the_spec_goes_back_to_the_analyst(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(
+        specs=[make_spec(), make_spec(criteria=["note.txt says ok 2"])],
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        scores=[make_scores(8, changes_spec=True)],
+    )
+    result = deliver(make_runs(agent))
+
+    assert result["status"] == "delivered"
+    assert result["iterations"] == 2
+    assert remote_note(root) == "ok 2"
+    assert gh_log(root).count("pr create") == 1
+    assert "About Bug" in prompts_of(agent, "analyst")[1]
+    assert "note.txt says ok 2" in prompts_of(agent, "worker")[1]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {
+            "questions": [
+                {
+                    "question": "Which?",
+                    "context": "Open",
+                    "options": [
+                        {"answer": "A", "effect": "a"},
+                        {"answer": "B", "effect": "b"},
+                    ],
+                }
+            ]
+        },
+        # New commands are new permissions of the worker
+        {"commands": ["test -f note.txt"]},
+    ],
+)
+def test_a_revised_spec_with_something_to_decide_waits_for_the_user(
+    root: Path, make_runs: MakeRuns, changes: dict[str, object]
+) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(
+        specs=[make_spec(), make_spec(**changes)],
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        scores=[make_scores(8, changes_spec=True)],
+    )
+    runs = make_runs(agent)
+
+    assert deliver(runs)["waiting_for"] == "spec"
+    assert agent.count("worker") == 1
+    assert runs.resume("DEV-1", "approve")["status"] == "delivered"
+    assert remote_note(root) == "ok 2"
+
+
 def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
     def comment(kind: str, body: str, commit: str = "new") -> Comment:
         return {
@@ -245,8 +302,7 @@ def test_only_the_bot_comments_of_the_commit_are_findings() -> None:
     [
         (ONE, 4, False, False),
         (ONE, 5, False, True),
-        # Only the user changes the approved spec
-        (ONE, 9, True, False),
+        (ONE, 4, True, False),
         ({"guide": guide(security="Token in the log")}, 4, False, False),
         ({"guide": guide(security="Token in the log")}, 9, False, True),
     ],

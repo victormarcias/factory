@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from factory import prompts
 from factory.agent import Agent
 from factory.checks import draft_blocker, invalid_command, run_checks
 from factory.errors import FactoryError
@@ -162,6 +163,10 @@ class Factory:
         previous = state.spec
         home = self.roles.home_repo(state)
         note, cost = state.note, 0.0
+        if state.revising and not note:
+            note = prompts.revision_note(
+                [f.text for f in state.findings if f.accepted and f.changes_spec]
+            )
         problems: list[str] = []
         for _ in range(ANSWER_ATTEMPTS):
             answer = self.roles.analyst_spec(
@@ -175,10 +180,28 @@ class Factory:
             problems = spec_problems(spec, repo, repo / self.settings.prototypes_dir)
             if not state.requested_repo and spec.mode == "project":
                 problems.append("The ticket names no repo: use prototype.")
+            approved = state.spec if state.revising else None
+            if approved and (spec.mode, spec.path) != (approved.mode, approved.path):
+                problems.append("Keep the mode and the path of the previous spec.")
             if not problems:
                 detail = spec_sections(spec, str(repo))
                 self.add_step(state, "Spec", "Spec written", detail)
+                # The commands are what the worker may run: new ones need the user
+                automatic = bool(
+                    approved
+                    and not state.note
+                    and not spec.questions
+                    and spec.commands == approved.commands
+                )
+                if automatic:
+                    self.journal.fact(
+                        state.ticket,
+                        "spec_approved",
+                        spec=spec.model_dump(),
+                        detail=detail,
+                    )
                 return {
+                    "decision": "approve" if automatic else "",
                     "spec": spec.model_dump(),
                     "repo": str(repo),
                     "note": "",
@@ -246,6 +269,7 @@ class Factory:
         if blocked:
             self.journal.fact(state.ticket, "stopped", step="worker", reason=blocked)
         return {
+            "revising": False,
             "tree": tree,
             "blocked": blocked,
             "cost_usd": answer.cost_usd,
@@ -391,9 +415,7 @@ class Factory:
                             "score": (found := scores[f.id]).score,
                             "changes_spec": found.changes_spec,
                             "reason": found.reason,
-                            # Only the user changes the approved spec
-                            "accepted": found.score >= FIX_SCORE
-                            and not found.changes_spec,
+                            "accepted": found.score >= FIX_SCORE,
                         }
                     )
                     for f in state.findings
@@ -417,7 +439,8 @@ class Factory:
         self.note_on_pr(state, unfixed)
         if spent and state.accepted_findings:
             return {"feedback": "\n\n".join(state.accepted_findings)}
-        return {}
+        revising = any(f.accepted and f.changes_spec for f in state.findings)
+        return {"revising": revising, "note": ""}
 
     def push_fix(self, state: State) -> Update:
         log("Delivery: pushing the fix")
@@ -444,10 +467,17 @@ class Factory:
 
     # Routes
 
-    def after_spec(self, state: State) -> Literal["prepare", "analyst", "abandon"]:
+    def after_analyst(self, state: State) -> Literal["approve_spec", "worker"]:
+        automatic = state.revising and state.decision == "approve"
+        return "worker" if automatic else "approve_spec"
+
+    def after_spec(
+        self, state: State
+    ) -> Literal["prepare", "worker", "analyst", "abandon"]:
         match state.decision:
             case "approve":
-                return "prepare"
+                # A revised spec already has its branch
+                return "worker" if state.revising else "prepare"
             case "revise":
                 return "analyst"
             case _:
@@ -482,6 +512,9 @@ class Factory:
     ) -> Literal["next_iteration", "unresolved", "finish"]:
         return self.step_back(state) if state.accepted_findings else "finish"
 
+    def after_next(self, state: State) -> Literal["analyst", "worker"]:
+        return "analyst" if state.revising else "worker"
+
     def step_back(self, state: State) -> Literal["next_iteration", "unresolved"]:
         return "next_iteration" if state.iteration < state.limit else "unresolved"
 
@@ -515,10 +548,10 @@ class Factory:
         graph.add_node("finish", self.finish)
         graph.add_node("abandon", self.abandon)
         graph.add_edge(START, "analyst")
-        graph.add_edge("analyst", "approve_spec")
+        graph.add_conditional_edges("analyst", self.after_analyst)
         graph.add_conditional_edges("approve_spec", self.after_spec)
         graph.add_edge("prepare", "worker")
-        graph.add_edge("next_iteration", "worker")
+        graph.add_conditional_edges("next_iteration", self.after_next)
         graph.add_conditional_edges("worker", self.after_worker)
         graph.add_conditional_edges("ask_user", self.after_user)
         graph.add_conditional_edges("check", self.after_check)

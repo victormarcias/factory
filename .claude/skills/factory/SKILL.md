@@ -74,7 +74,8 @@ is one comment on the ticket, in short lines:
 The user answers these pauses on the page: a blocked worker and a failed step,
 also when the analyst fails. When a `stopped` fact arrives, show its reason in
 the chat with the URL of the page. The factory decides on the findings of the
-review.
+review. One that changes the spec sends it back to the analyst: with a new
+`spec_written` fact, follow "The spec" again.
 
 ## The result
 

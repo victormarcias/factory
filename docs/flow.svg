@@ -100,6 +100,8 @@
   <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
   <text class="s mid" x="420" y="376">5 or more: fixed, same limit</text>
+  <path class="a" d="M690 430V408H600V122H570" marker-end="url(#ar)"/>
+  <text class="s" x="610" y="166">changes the spec</text>
 
   <text class="s" x="30" y="528">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
   <text class="s" x="30" y="551">One limit of 5 iterations per run. Unfixed findings are noted on the PR</text>

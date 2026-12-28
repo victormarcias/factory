@@ -83,13 +83,16 @@ can write the review.
 
 The reviewer scores each finding of the review from 1 to 10:
 
-| Finding                  | What happens              |
-| ------------------------ | ------------------------- |
-| 5 or more                | The worker fixes it       |
-| Less than 5              | Noted on the pull request |
-| Its fix changes the spec | Noted on the pull request |
+| Finding                 | What happens              |
+| ----------------------- | ------------------------- |
+| 5 or more               | The worker fixes it       |
+| Less than 5             | Noted on the pull request |
+| 5 or more, changes spec | Goes back to the analyst  |
 
 - The note on the pull request says why the finding was not fixed.
+- A finding that changes the spec starts an iteration at the analyst, who
+  updates the spec for the same pull request. The run pauses for the user only
+  when the new spec has open questions or new commands.
 - A fix passes the checks and the reviewer, and is pushed to the same pull
   request. Its iterations count towards the limit of the run.
 - The run ends after the fix, without waiting for another review.
