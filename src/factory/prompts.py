@@ -149,7 +149,7 @@ def worker_prompt(
         if findings
         else "",
         section("review_findings", "\n\n".join(findings)),
-        "The last round was rejected. The working tree has that attempt: fix it."
+        "The last iteration was rejected. The working tree has that attempt: fix it."
         if feedback
         else "",
         section("rejection", feedback),

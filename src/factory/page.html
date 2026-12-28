@@ -185,6 +185,22 @@
       .step[open] {
         padding-bottom: 14px;
       }
+      .iteration {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 6px 0 16px;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .iteration::before,
+      .iteration::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
       .head {
         display: flex;
         align-items: baseline;
@@ -313,9 +329,19 @@
       }
 
       function filterSteps() {
-        for (const step of byId("steps").children) {
+        const nodes = [...byId("steps").children];
+        for (const step of nodes) {
           step.hidden = view.stage !== "" && step.dataset.stage !== view.stage;
         }
+        // A divider shows only between steps that are shown
+        const shown = (node) => node.matches(".step") && !node.hidden;
+        nodes.forEach((node, index) => {
+          if (!node.matches(".iteration")) return;
+          node.hidden = !(
+            nodes.slice(0, index).some(shown) &&
+            nodes.slice(index + 1).some(shown)
+          );
+        });
         for (const button of byId("stages").querySelectorAll("button")) {
           button.classList.toggle(
             "selected",
@@ -400,6 +426,24 @@
           save();
         };
         return box;
+      }
+
+      // Newest goes on top: a divider stays under the steps of its iteration
+      function addStep(step, previous) {
+        const started = step.iteration > (previous?.iteration || 0);
+        if (started && step.iteration > 1) {
+          const text = "Iteration " + step.iteration;
+          byId("steps").prepend(element("div", text, "iteration"));
+        }
+        byId("steps").prepend(drawStep(step));
+      }
+
+      function statusText() {
+        let text = state.status;
+        if (state.iteration) {
+          text += ` · ${state.iteration} of ${state.limit} iterations`;
+        }
+        return state.reason ? text + ": " + state.reason : text;
       }
 
       function button(label, effect, onclick) {
@@ -488,16 +532,14 @@
         if (state.ticket_link) byId("title").href = state.ticket_link;
         byId("subtitle").textContent = state.title;
         byId("summary").textContent = state.summary;
-        byId("status").textContent = state.reason
-          ? state.status + ": " + state.reason
-          : state.status;
+        byId("status").textContent = statusText();
         byId("pr").hidden = !state.pr_link;
         byId("pr").href = state.pr_link;
         // Steps never change, so the ones on the page stay as they are
-        const drawn = byId("steps").children.length;
-        byId("steps").prepend(
-          ...state.steps.slice(drawn).map(drawStep).reverse(),
-        );
+        const drawn = byId("steps").querySelectorAll(".step").length;
+        state.steps.slice(drawn).forEach((step, index) => {
+          addStep(step, state.steps[drawn + index - 1]);
+        });
         markStages();
         filterSteps();
         const pause = state.pause ? state.pause.id : null;

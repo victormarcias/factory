@@ -185,15 +185,18 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     assert all(step["time"] > 0 for step in last["steps"])
     assert "note.txt says ok" in detail(last, "Spec written")["Criteria"]
 
-    first = detail(last, "Round 1")
-    assert first["Why this round"] == "First build of the spec."
+    first = detail(last, "Change written")
+    assert first["Why this iteration"] == "First build of the spec."
     assert first["Files touched"] == "note.txt"
-    assert "+bad" in first["Changes in this round"]
-    second = detail(last, "Round 2")
-    assert "`grep -q ok note.txt` failed" in second["Why this round"]
-    assert "The user answered: Skip it" in second["Why this round"]
-    assert "-half" in second["Changes in this round"]
-    assert "+ok 1" in second["Changes in this round"]
+    assert "+bad" in first["Changes in this iteration"]
+    written = [s for s in last["steps"] if s["title"] == "Change written"]
+    second = {part["label"]: part["text"] for part in written[1]["detail"]}
+    assert "`grep -q ok note.txt` failed" in second["Why this iteration"]
+    assert "The user answered: Skip it" in second["Why this iteration"]
+    assert "-half" in second["Changes in this iteration"]
+    assert "+ok 1" in second["Changes in this iteration"]
+    assert (last["iteration"], last["limit"]) == (3, 5)
+    assert [step["iteration"] for step in written] == [1, 2]
 
     assert [fact["fact"] for fact in facts] == [
         "spec_approved",
@@ -202,7 +205,7 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
         "decision",
         "pull_request",
     ]
-    assert facts[1]["round"] == 1
+    assert facts[1]["iteration"] == 1
     assert git(root / "app.git", "show", "feature/dev-1:note.txt") == "ok 2"
     assert runs.factory.journal.steps("DEV-1") == last["steps"]
 
@@ -213,7 +216,7 @@ def test_a_failed_check_takes_the_page_back_to_the_worker(
     seen: list[tuple[object, str]] = []
 
     class Texts(list[str]):
-        """The worker takes a text while its round is running."""
+        """The worker takes a text while its call is running."""
 
         def pop(self, index: SupportsIndex = -1) -> str:
             deadline = time.monotonic() + 5
@@ -262,7 +265,7 @@ def test_a_failed_step_is_retried_from_the_page(
 
 
 def test_the_limit_reaches_the_page_as_unresolved(make_runs: MakeRuns) -> None:
-    runs, facts = collect(make_runs(FakeAgent(texts=["bad"]), max_rounds=1))
+    runs, facts = collect(make_runs(FakeAgent(texts=["bad"]), max_iterations=1))
     with serving(runs) as page:
         last = page.state(ended)
     assert last["status"] == "unresolved"
@@ -297,7 +300,7 @@ def test_answers_from_elsewhere_or_out_of_place_are_refused(
             {"pause": number, "action": "approve"},
             {"pause": number, "action": "continue"},
             {"pause": number, "action": "revise"},
-            {"pause": number, "action": "retry", "rounds": 2},
+            {"pause": number, "action": "retry", "iterations": 2},
         ):
             assert page.post(reply)[0] == 400, reply
         assert page.post({"pause": number + 1, "action": "retry"})[0] == 409
@@ -580,7 +583,7 @@ def test_each_run_has_its_own_id(make_runs: MakeRuns) -> None:
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["resume", "dev-1", "approve", "--rounds=2"],
+        ["resume", "dev-1", "approve", "--iterations=2"],
         ["resume", "dev-1", "more"],
         ["resume", "dev-1", "respec"],
     ],
@@ -594,17 +597,17 @@ def test_the_result_is_one_json_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def execute(options: argparse.Namespace) -> dict[str, object]:
-        return {"status": "delivered", "rounds": 1}
+        return {"status": "delivered", "iterations": 1}
 
     monkeypatch.setattr(cli, "execute", execute)
     monkeypatch.setattr("sys.argv", ["factory", "status", "dev-1"])
     cli.main()
-    assert capsys.readouterr().out == '{"status": "delivered", "rounds": 1}\n'
+    assert capsys.readouterr().out == '{"status": "delivered", "iterations": 1}\n'
 
 
 def test_secrets_stay_out_of_the_history(make_runs: MakeRuns) -> None:
     agent = FakeAgent(texts=["ok"], files={".env": "TOKEN=hidden"})
-    runs = make_runs(agent, max_rounds=1)
+    runs = make_runs(agent, max_iterations=1)
     runs.start("dev-1", "Add a note", "app")
     runs.resume("dev-1", "approve")
     history = json.dumps(runs.factory.journal.steps("DEV-1"))
@@ -648,6 +651,16 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         # The links of the last stage
         '["PR", state.pr_link]',
         "[state.ticket, state.ticket_link]",
+        # The counter next to the status, only once an iteration started
+        "if (state.iteration) {",
+        "` · ${state.iteration} of ${state.limit} iterations`",
+        # A divider at each step back, which does not count as a drawn step
+        "if (started && step.iteration > 1) {",
+        'element("div", text, "iteration")',
+        'byId("steps").querySelectorAll(".step").length',
+        # Only between visible steps
+        "nodes.slice(0, index).some(shown) &&",
+        "nodes.slice(index + 1).some(shown)",
     ],
 )
 def test_the_page_has(part: str) -> None:
@@ -687,6 +700,21 @@ def test_the_log_opens_the_page_of_a_past_run(
         run("log", "dev-1", "--file", str(file))
     with pytest.raises(FactoryError, match="has no run"):
         run("log", "dev-2")
+
+
+def test_a_history_saved_without_iterations_is_read(make_runs: MakeRuns) -> None:
+    runs = make_runs(FakeAgent())
+    runs.start("dev-1", "Add a note", "app")
+    old = '{"time": 1, "stage": "Worker", "title": "Old", "detail": [], "url": ""}'
+    with runs.journal.database() as database:
+        database.execute(
+            "INSERT INTO steps (ticket, step) VALUES (?, ?)", ("DEV-1", old)
+        )
+
+    assert runs.journal.steps("DEV-1")[-1]["iteration"] == 0
+    # Before the first iteration there is no counter
+    view = Board(runs, "dev-1").view()
+    assert (view["iteration"], view["limit"]) == (0, 0)
 
 
 def test_the_port_of_the_dashboard() -> None:

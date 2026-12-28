@@ -199,7 +199,7 @@ class FakeAgent:
     reviews: list[Review] = field(default_factory=lambda: [make_review()])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     scores: list[Scores] = field(default_factory=list[Scores])
-    # What blocks each round of the worker, while there are any left
+    # What blocks each call of the worker, while there are any left
     blocks: list[str] = field(default_factory=list[str])
     # The schema and the commands of each call
     permissions: list[tuple[str, list[str] | None]] = field(
@@ -277,11 +277,11 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def make_runs(root: Path) -> Callable[..., Runs]:
-    def make(agent: FakeAgent, max_rounds: int = 5) -> Runs:
+    def make(agent: FakeAgent, max_iterations: int = 5) -> Runs:
         settings = Settings(
             prototypes_repo="lab",
             prototypes_dir="prototypes",
-            max_rounds=max_rounds,
+            max_iterations=max_iterations,
             models=Models(
                 analyst="analyst",
                 worker="worker",

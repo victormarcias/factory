@@ -18,6 +18,7 @@ STAGES: dict[str, Stage] = {
     "analyst": "Spec",
     "approve_spec": "Spec",
     "prepare": "Worker",
+    "next_iteration": "Worker",
     "worker": "Worker",
     "ask_user": "Worker",
     "check": "Checks",
@@ -50,6 +51,8 @@ class Step(TypedDict):
     detail: list[Section]
     # The pull request, on the steps that know it
     url: str
+    # The iteration of the flow. 0 before the first one, or when unknown
+    iteration: int
 
 
 def sections(**texts: str) -> list[Section]:
@@ -91,6 +94,8 @@ class Journal:
         title: str,
         detail: list[Section] | None = None,
         url: str = "",
+        *,
+        iteration: int = 0,
     ) -> None:
         step = {
             "time": time.time(),
@@ -98,6 +103,7 @@ class Journal:
             "title": title,
             "detail": detail or [],
             "url": url,
+            "iteration": iteration,
         }
         with self.database() as database:
             database.execute(
@@ -117,7 +123,10 @@ class Journal:
                     (ticket,),
                 ).fetchall(),
             )
-        return [cast(Step, {**json.loads(step), "id": number}) for number, step in rows]
+        return [
+            cast(Step, {"iteration": 0, **json.loads(step), "id": number})
+            for number, step in rows
+        ]
 
     def begin(self, ticket: str) -> None:
         """Empties the history of the ticket and gives its new run an id."""

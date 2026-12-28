@@ -26,7 +26,7 @@ def test_approved_change_becomes_a_pull_request(
 
     assert result["status"] == "delivered"
     assert result["pr_url"] == "https://example.com/pr/1"
-    assert result["rounds"] == 1
+    assert result["iterations"] == 1
     assert result["list_price_usd"] == 1.5
     assert git(root / "app", "branch", "--show-current") == "main"
     assert git(root / "app.git", "show", "feature/dev-1:note.txt") == "ok"
@@ -44,7 +44,7 @@ def test_failed_command_goes_back_to_the_worker_without_the_reviewer(
     runs = make_runs(agent)
     start(runs)
     result = runs.resume("DEV-1", "approve")
-    assert result["rounds"] == 2
+    assert result["iterations"] == 2
     assert agent.count("reviewer") == 1
     assert "`grep -q ok note.txt` failed" in agent.calls[2][1]
 
@@ -62,39 +62,41 @@ def test_rejected_review_goes_back_to_the_worker(
     agent = FakeAgent(texts=["ok 1", "ok 2"], reviews=[review, make_review()])
     runs = make_runs(agent)
     start(runs)
-    assert runs.resume("DEV-1", "approve")["rounds"] == 2
+    assert runs.resume("DEV-1", "approve")["iterations"] == 2
     assert reason in agent.calls[3][1]
 
 
-def test_a_blocked_worker_asks_the_user_without_spending_a_round(
+def test_a_blocked_worker_asks_the_user_without_spending_an_iteration(
     root: Path, make_runs: MakeRuns
 ) -> None:
     agent = FakeAgent(texts=["half", "ok"], blocks=["No permission to edit x"])
-    runs = make_runs(agent, max_rounds=1)
+    runs = make_runs(agent, max_iterations=1)
     start(runs)
     paused = runs.resume("DEV-1", "approve")
     assert paused["waiting_for"] == "worker"
     assert paused["reason"] == "No permission to edit x"
     assert paused["actions"] == ["continue", "abandon"]
-    assert paused["rounds"] == 0
+    assert paused["iterations"] == 1
     assert agent.count("reviewer") == 0
     assert git(root / "app", "branch", "--show-current") == "feature/dev-1"
 
     result = runs.resume("DEV-1", "continue", "Leave x out")
     assert result["status"] == "delivered"
-    assert result["rounds"] == 1
+    assert result["iterations"] == 1
     prompt = agent.calls[2][1]
     assert "The worker was blocked: No permission to edit x" in prompt
     assert "The user answered: Leave x out" in prompt
 
 
-def test_a_blocked_round_keeps_why_it_started(make_runs: MakeRuns) -> None:
+def test_a_blocked_iteration_keeps_why_it_started(make_runs: MakeRuns) -> None:
     agent = FakeAgent(texts=["bad", "half", "ok"], blocks=["", "No permission"])
     runs = make_runs(agent)
     start(runs)
     runs.resume("DEV-1", "approve")
-    assert runs.resume("DEV-1", "continue")["rounds"] == 2
+    assert runs.resume("DEV-1", "continue")["iterations"] == 2
     prompt = agent.calls[3][1]
+    steps = runs.journal.steps("DEV-1")
+    assert [s["iteration"] for s in steps if s["title"] == "Worker blocked"] == [2]
     assert "`grep -q ok note.txt` failed" in prompt
     assert "The user answered: It is solved. Go on." in prompt
 
@@ -109,9 +111,9 @@ def test_the_limit_ends_the_run_with_a_draft_pull_request(
 
     assert result["status"] == "unresolved"
     assert "`grep -q ok note.txt` failed" in str(result["reason"])
-    assert result["rounds"] == 5
+    assert result["iterations"] == 5
     assert result["pr_url"] == "https://example.com/pr/1"
-    # No agent is asked about more rounds, and nothing else runs
+    # No agent is asked about more iterations, and nothing else runs
     assert agent.count("worker") == 5
     assert len(agent.calls) == 6
     assert git(root / "app", "branch", "--show-current") == "main"
@@ -139,7 +141,7 @@ def test_the_limit_stashes_what_cannot_be_a_draft(
         agent.files = {".env": "TOKEN=1"}
     if cause == "nothing":
         agent.texts, agent.writes = [], False
-    runs = make_runs(agent, max_rounds=1)
+    runs = make_runs(agent, max_iterations=1)
     start(runs)
     result = runs.resume("DEV-1", "approve")
 
@@ -158,9 +160,15 @@ def test_abandoning_stashes_the_work_and_returns_to_the_base(
 ) -> None:
     runs = make_runs(FakeAgent(texts=["bad"]))
     start(runs)
-    # The second round of the worker fails
+    # The second iteration of the worker fails
     with pytest.raises(IndexError):
         runs.resume("DEV-1", "approve")
+    failed = runs.journal.steps("DEV-1")[-1]
+    assert (failed["title"], failed["iteration"]) == ("Step failed", 2)
+    # Retrying a failed worker stays in its iteration
+    with pytest.raises(IndexError):
+        runs.retry("DEV-1")
+    assert runs.report("DEV-1")["iterations"] == 2
     assert runs.resume("DEV-1", "abandon")["status"] == "abandoned"
     assert git(root / "app", "branch", "--show-current") == "main"
     assert git(root / "app", "status", "--porcelain") == ""
@@ -220,7 +228,7 @@ def test_the_commit_hook_is_a_check(root: Path, make_runs: MakeRuns) -> None:
     agent = FakeAgent(texts=["ok", "ok clean"])
     runs = make_runs(agent)
     start(runs)
-    assert runs.resume("DEV-1", "approve")["rounds"] == 2
+    assert runs.resume("DEV-1", "approve")["iterations"] == 2
     assert "The commit hook failed:\nlint" in agent.calls[2][1]
 
 

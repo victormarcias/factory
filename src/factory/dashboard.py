@@ -206,6 +206,8 @@ class Board:
             "stage": stage_of(snapshot.next[0]) if snapshot.next else "",
             "ended": status not in {"running", "waiting", "stopped"},
             "reason": reason,
+            "iteration": snapshot.values.get("iteration", 0),
+            "limit": snapshot.values.get("limit", 0),
             "pr_link": pr_link(urls[-1]) if urls else "",
             "steps": steps,
             "pause": pause,

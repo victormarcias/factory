@@ -53,7 +53,7 @@
   <text class="t" x="946" y="100">Unresolved</text>
   <text class="s" x="946" y="123">draft or unchanged PR</text>
   <path class="a" d="M830 230V210H1050V140" marker-end="url(#ar)"/>
-  <text class="s mid" x="950" y="202">5 rejected rounds</text>
+  <text class="s mid" x="950" y="202">5 iterations used up</text>
 
   <!-- Build -->
   <rect class="box logic" x="30" y="230" width="240" height="70" rx="10"/>
@@ -99,10 +99,10 @@
   <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
   <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
   <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="420" y="376">5 or more: fixed once</text>
+  <text class="s mid" x="420" y="376">5 or more: fixed, same limit</text>
 
   <text class="s" x="30" y="528">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
-  <text class="s" x="30" y="551">Below 5, or a spec change: noted on the PR</text>
+  <text class="s" x="30" y="551">One limit of 5 iterations per run. Unfixed findings are noted on the PR</text>
 
   <!-- Legend -->
   <rect class="in" x="850" y="538" width="12" height="12" rx="3"/>

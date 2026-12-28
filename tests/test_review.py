@@ -153,7 +153,7 @@ def test_low_scores_are_only_noted(root: Path, make_runs: MakeRuns) -> None:
     agent = FakeAgent(scores=[make_scores(1)])
     result = deliver(make_runs(agent))
     assert result["status"] == "delivered"
-    assert result["rounds"] == 1
+    assert result["iterations"] == 1
     assert agent.count("worker") == 1
     assert "not fixed (score 1/10)" in gh_log(root)
 
@@ -286,10 +286,10 @@ def test_a_failed_fix_goes_back_to_the_worker_without_pushing(
 ) -> None:
     set_reviews(root, ONE, CLEAN)
     agent = FakeAgent(texts=texts, reviews=reviews, scores=[make_scores(8)])
-    result = deliver(make_runs(agent, max_rounds=2))
+    result = deliver(make_runs(agent, max_iterations=3))
     assert result["status"] == "delivered"
-    # The rounds of the fix start again from zero
-    assert result["rounds"] == 2
+    # The fix spends the iterations of the run
+    assert result["iterations"] == 3
     assert agent.count("worker") == 3
     assert remote_note(root) == "ok 2"
     assert fix_commits(root) == "2"
@@ -304,7 +304,7 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
         reviews=[make_review()],
         scores=[make_scores(8)],
     )
-    result = deliver(make_runs(agent, max_rounds=1))
+    result = deliver(make_runs(agent, max_iterations=2))
 
     assert result["status"] == "unresolved"
     assert "`grep -q ok note.txt` failed" in str(result["reason"])
@@ -314,6 +314,84 @@ def test_the_limit_of_a_fix_leaves_the_pull_request_as_it_was(
     assert fix_commits(root) == "1"
     assert gh_log(root).count("pr create") == 1
     assert git(root / "app", "show", "stash@{0}:note.txt") == "bad"
+
+
+def test_the_fixes_only_get_the_iterations_that_are_left(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(
+        texts=["bad 1", "bad 2", "ok", "bad 3", "bad 4"],
+        reviews=[make_review()],
+        scores=[make_scores(8)],
+    )
+    runs = make_runs(agent)
+    result = deliver(runs)
+
+    assert result["status"] == "unresolved"
+    assert result["iterations"] == 5
+    assert agent.count("worker") == 5
+    assert remote_note(root) == "ok"
+    steps = runs.journal.steps("DEV-1")
+    worker = [(s["iteration"], s["title"]) for s in steps if s["stage"] == "Worker"]
+    assert worker[1:] == [
+        (1, "Change written"),
+        (2, "Change written"),
+        (3, "Change written"),
+        (4, "Review findings fixed"),
+        (5, "Review findings fixed"),
+    ]
+    review = ("Review received", "Review scored")
+    assert [s["iteration"] for s in steps if s["title"] in review] == [3, 3]
+
+
+@pytest.mark.parametrize("rejected_by", ["checks", "reviewer", "nothing"])
+def test_findings_without_iterations_left_are_noted(
+    root: Path, make_runs: MakeRuns, rejected_by: str
+) -> None:
+    """The pull request opens in the last iteration, after each kind of step back."""
+    set_reviews(root, ONE)
+    texts = {"checks": ["bad", "ok"], "reviewer": ["ok 0", "ok"], "nothing": ["ok"]}
+    reviews = [make_review()]
+    if rejected_by == "reviewer":
+        reviews.insert(0, make_review(met=False))
+    agent = FakeAgent(
+        texts=texts[rejected_by], reviews=reviews, scores=[make_scores(8)]
+    )
+    limit = len(texts[rejected_by])
+    result = deliver(make_runs(agent, max_iterations=limit))
+
+    assert result["status"] == "unresolved"
+    assert result["iterations"] == limit
+    assert "About Bug" in str(result["reason"])
+    assert result["pr_url"] == "https://example.com/pr/1"
+    assert agent.count("worker") == limit
+    assert current_branch(root) == "main"
+    assert git(root / "app", "status", "--porcelain") == ""
+    assert git(root / "app", "stash", "list") == ""
+    assert remote_note(root) == "ok"
+    assert fix_commits(root) == "1"
+    log = gh_log(root)
+    assert log.count("Review finding not fixed (score 8/10)") == 1
+    assert "**Why:** No iterations are left." in log
+    assert "pr close" not in log
+
+
+def test_a_rejection_of_a_fix_spends_the_last_iteration(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE)
+    agent = FakeAgent(
+        texts=["ok 1", "ok x"],
+        reviews=[make_review(), make_review(met=False)],
+        scores=[make_scores(8)],
+    )
+    result = deliver(make_runs(agent, max_iterations=2))
+
+    assert result["status"] == "unresolved"
+    assert result["iterations"] == 2
+    assert agent.count("worker") == 2
+    assert remote_note(root) == "ok 1"
 
 
 def test_every_finding_needs_a_score(root: Path, make_runs: MakeRuns) -> None:
@@ -343,7 +421,7 @@ def test_abandoning_leaves_the_pull_request_open(
         scores=[make_scores(8)],
         blocks=["", "No permission"] if stage == "blocked" else [],
     )
-    runs = make_runs(agent, max_rounds=1)
+    runs = make_runs(agent, max_iterations=2)
     if stage == "push":
         # Only the first push gets through
         hook = root / "app" / ".git" / "hooks" / "pre-push"
