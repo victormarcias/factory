@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from factory.errors import FactoryError
+from factory.journal import stage_of
 from factory.models import Spec
 from factory.runs import Runs, Work
 
@@ -164,7 +165,8 @@ class Board:
             status, reason, pause = self.status, self.reason, self.pause
         steps = self.runs.journal.steps(ticket)
         urls = [step["url"] for step in steps if step["url"]]
-        spec = self.runs.snapshot(ticket).values.get("spec")
+        snapshot = self.runs.snapshot(ticket)
+        spec = snapshot.values.get("spec")
         template = self.runs.factory.settings.ticket_url
         return {
             "ticket": ticket,
@@ -172,6 +174,8 @@ class Board:
             "title": Spec.model_validate(spec).title if spec else "",
             "run": self.runs.journal.run_id(ticket),
             "status": status,
+            # Where the run is now. Empty when it ended
+            "stage": stage_of(snapshot.next[0]) if snapshot.next else "",
             "ended": status not in {"running", "waiting", "stopped"},
             "reason": reason,
             "pr_link": pr_link(urls[-1]) if urls else "",

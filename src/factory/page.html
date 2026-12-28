@@ -310,8 +310,9 @@
       }
 
       function markStages() {
-        const last = state.steps.at(-1);
-        const reached = STAGES.findIndex(([name]) => name === last?.stage);
+        // The last step is a finished one: the run can be in another stage
+        const current = state.stage || state.steps.at(-1)?.stage;
+        const reached = STAGES.findIndex(([name]) => name === current);
         byId("stages")
           .querySelectorAll("button")
           .forEach((button, index) => {

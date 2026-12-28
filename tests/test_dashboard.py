@@ -2,13 +2,14 @@ import argparse
 import json
 import queue
 import socket
+import time
 from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from http.client import HTTPConnection, HTTPResponse
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 from urllib.parse import urlsplit
 
 import pytest
@@ -177,6 +178,32 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     assert facts[1]["round"] == 1
     assert git(root / "app.git", "show", "feature/dev-1:note.txt") == "ok 2"
     assert runs.factory.journal.steps("DEV-1") == last["steps"]
+
+
+def test_a_failed_check_takes_the_page_back_to_the_worker(
+    make_runs: MakeRuns,
+) -> None:
+    seen: list[tuple[object, str]] = []
+
+    class Texts(list[str]):
+        """The worker takes a text while its round is running."""
+
+        def pop(self, index: SupportsIndex = -1) -> str:
+            deadline = time.monotonic() + 5
+            while (view := Board(runs, "dev-1").view())["stage"] != "Worker":
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.01)
+            last = runs.factory.journal.steps("DEV-1")[-1]
+            seen.append((view["stage"], last["title"]))
+            return super().pop(index)
+
+    runs, _ = collect(make_runs(FakeAgent(texts=Texts(["bad", "ok"]))))
+    with serving(runs) as page:
+        last = page.state(ended)
+
+    assert seen[1] == ("Worker", "Checks failed")
+    assert last["stage"] == ""
 
 
 def test_a_failed_step_is_retried_from_the_page(
