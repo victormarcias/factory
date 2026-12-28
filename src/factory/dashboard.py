@@ -19,10 +19,12 @@ from factory.errors import Busy, FactoryError
 from factory.journal import stage_of
 from factory.models import Spec
 from factory.runs import Runs, Work
+from factory.settings import ROOT
 
 HOST = "127.0.0.1"
 PORT = 8001
 PAGE = Path(__file__).with_name("page.html")
+ICON = ROOT / "favicon.png"
 # Seconds between two looks at the history
 POLL_SECONDS = 0.5
 # Seconds that the open pages have to receive the final state
@@ -243,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
             self.check_host()
             if self.path == "/":
                 self.send(HTTPStatus.OK, "text/html", PAGE.read_bytes())
+            elif self.path == "/favicon.png":
+                self.send(HTTPStatus.OK, "image/png", ICON.read_bytes())
             elif self.path == "/events":
                 self.send_events()
             else:

@@ -28,7 +28,7 @@ from conftest import (
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory import cli, dashboard
-from factory.dashboard import PAGE, PORT, Board, pr_link, serve_run
+from factory.dashboard import ICON, PAGE, PORT, Board, pr_link, serve_run
 from factory.errors import FactoryError
 from factory.journal import Journal
 from factory.models import Spec
@@ -289,6 +289,10 @@ def test_the_server_listens_only_on_the_loopback(make_runs: MakeRuns) -> None:
         html = page.request("GET", "/")
         assert html.status == 200
         assert html.read() == PAGE.read_bytes()
+        assert b'href="/favicon.png"' in PAGE.read_bytes()
+        icon = page.request("GET", "/favicon.png")
+        assert icon.getheader("Content-Type", "").startswith("image/png")
+        assert icon.read() == ICON.read_bytes()
         page.state(ended)
     with pytest.raises(OSError, match="refused"):
         page.request("GET", "/")

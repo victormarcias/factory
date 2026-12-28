@@ -1,4 +1,4 @@
-# factory
+# <img src="favicon.png" alt="" width="32" height="32"> factory
 
 Turns a ticket into a reviewed pull request with three agents.
 
