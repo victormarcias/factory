@@ -8,4 +8,4 @@ class Busy(FactoryError):
     def __init__(self, url: str) -> None:
         self.url = url
         where = f"Follow it and answer it at {url}" if url else "Wait for it."
-        super().__init__(f"Another run is working. {where}")
+        super().__init__(f"A run is already open. {where}")

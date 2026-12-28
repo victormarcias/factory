@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from http.client import HTTPConnection, HTTPResponse
@@ -92,6 +92,21 @@ class Page:
         assert self.post(reply) == (200, {})
 
 
+def background(work: Callable[[], dict[str, object]]) -> Future[dict[str, object]]:
+    """Runs in a daemon thread: a failed test never waits for its run."""
+    result: Future[dict[str, object]] = Future()
+
+    def target() -> None:
+        try:
+            result.set_result(work())
+        except BaseException as error:
+            result.set_exception(error)
+            raise
+
+    threading.Thread(target=target, daemon=True).start()
+    return result
+
+
 @contextmanager
 def serving(runs: Runs, prepare: Callable[[], Work] | None = None) -> Generator[Page]:
     """An approved run in its own thread, on a free port."""
@@ -101,11 +116,11 @@ def serving(runs: Runs, prepare: Callable[[], Work] | None = None) -> Generator[
         runs.start("dev-1", "Add a note", "app")
         return runs.answer("dev-1", "approve")
 
-    pool = ThreadPoolExecutor(max_workers=1)
-    result = pool.submit(serve_run, runs, "dev-1", prepare or approved, urls.put, 0)
+    result = background(
+        lambda: serve_run(runs, "dev-1", prepare or approved, urls.put, 0)
+    )
     yield Page(urls.get(timeout=30), result)
     result.result(timeout=30)
-    pool.shutdown()
 
 
 def titles(state: State) -> list[str]:
@@ -325,6 +340,16 @@ def test_a_busy_port_stops_before_any_agent(
     assert git(root / "app", "branch", "--list", "feature/*") == ""
 
 
+def test_a_rejected_start_announces_no_page(make_runs: MakeRuns) -> None:
+    runs = make_runs(FakeAgent())
+    urls: list[str] = []
+    with pytest.raises(FactoryError, match="The ticket is empty"):
+        serve_run(
+            runs, "dev-1", lambda: runs.new_run("dev-1", " ", "app"), urls.append, 0
+        )
+    assert urls == []
+
+
 def command_line(
     root: Path,
     runs: Runs,
@@ -362,12 +387,10 @@ def started(run: Run, monkeypatch: pytest.MonkeyPatch) -> Generator[Page]:
             urls.put(line.removeprefix("Dashboard: "))
 
     monkeypatch.setattr(cli, "log", announced)
-    pool = ThreadPoolExecutor(max_workers=1)
-    result = pool.submit(run, "start", "dev-1")
+    result = background(lambda: run("start", "dev-1"))
     yield Page(urls.get(timeout=30), result)
     result.result(timeout=30)
     assert urls.empty()
-    pool.shutdown()
 
 
 def test_the_page_is_open_while_the_analyst_writes(
@@ -478,20 +501,18 @@ def test_the_command_line_serves_an_approval_and_refuses_a_second_one(
         factory = replace(runs.factory, journal=journal)
         Runs(factory, SqliteSaver(connection)).start("dev-1", "Add a note", "app")
 
-    pool = ThreadPoolExecutor(max_workers=1)
-    result = pool.submit(run, "resume", "dev-1", "approve")
+    result = background(lambda: run("resume", "dev-1", "approve"))
     page = Page(urls.get(timeout=30).removeprefix("Dashboard: "), result)
     blocked = page.pause("blocked")
 
     for arguments in (("resume", "dev-1", "abandon"), ("retry", "dev-1")):
-        with pytest.raises(FactoryError, match=page.url):
+        with pytest.raises(FactoryError, match=f"already open.*{page.url}"):
             run(*arguments)
     assert run("status", "dev-1")["waiting_for"] == "worker"
 
     page.answer(blocked, "continue")
     page.state(ended)
     assert result.result(timeout=30)["status"] == "delivered"
-    pool.shutdown()
     facts = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [fact["fact"] for fact in facts] == [
         "spec_approved",

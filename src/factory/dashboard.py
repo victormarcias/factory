@@ -357,9 +357,9 @@ def serve_run(
     """Serves the page while the run goes from one answer to the next."""
     board = Board(runs, ticket)
     with serving(board, port) as server:
-        announce(server.origin)
         work = prepare()
         board.ready.set()
+        announce(server.origin)
         while True:
             error = ""
             try:
