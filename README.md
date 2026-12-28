@@ -89,7 +89,8 @@ The reviewer scores each finding of the review from 1 to 10:
 | Less than 5             | Noted on the pull request |
 | 5 or more, changes spec | Goes back to the analyst  |
 
-- The note on the pull request says why the finding was not fixed.
+- The note on the pull request says why the finding was not fixed. A finding on
+  a line is answered in its own thread, and any other in a new comment.
 - A finding that changes the spec starts an iteration at the analyst, who
   updates the spec for the same pull request. The run pauses for the user only
   when the new spec has open questions or new commands.

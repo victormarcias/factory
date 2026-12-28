@@ -134,6 +134,7 @@ def when(index):
 
 
 reviews, seen, posted = load("reviews.json"), load("seen.json"), load("posted.json")
+replies = load("replies.json")
 if arguments[:2] == ["pr", "list"]:
     print("[]")
 elif arguments[:2] == ["pr", "create"]:
@@ -141,6 +142,11 @@ elif arguments[:2] == ["pr", "create"]:
 elif arguments[:2] == ["pr", "comment"]:
     posted.append(comment(arguments[3].removeprefix("--body="), when(0), "User"))
     (root / "posted.json").write_text(json.dumps(posted))
+elif arguments[1].endswith("/replies"):
+    thread = int(arguments[1].split("/")[-2])
+    body = arguments[2].removeprefix("--raw-field=body=")
+    replies.append(comment(body, when(0), "User", in_reply_to_id=thread))
+    (root / "replies.json").write_text(json.dumps(replies))
 elif arguments[:2] == ["run", "list"]:
     commit = next(a for a in arguments if a.startswith("--commit="))[9:]
     if commit not in seen:
@@ -156,18 +162,19 @@ elif arguments[:2] == ["run", "list"]:
     print(json.dumps([run] if run["conclusion"] else []))
 else:
     inline = "/pulls/" in arguments[-1]
-    found = [] if inline else list(posted)
+    found = list(replies if inline else posted)
     for index, (commit, review) in enumerate(zip(seen, reviews)):
         if inline:
             found += [
                 comment(
                     f"**Suggestion:** {text}",
                     when(index),
+                    id=100 * (index + 1) + number,
                     path="note.txt",
                     original_line=1,
                     original_commit_id=commit,
                 )
-                for text in review.get("inline", [])
+                for number, text in enumerate(review.get("inline", []))
             ]
         elif "guide" in review:
             found.append(comment(review["guide"], when(index)))

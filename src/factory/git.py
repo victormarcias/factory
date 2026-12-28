@@ -27,12 +27,14 @@ class User(TypedDict):
 class Comment(TypedDict):
     """A comment of a pull request. The last fields belong to the inline ones."""
 
+    id: int
     user: User
     body: str
     updated_at: str
     path: NotRequired[str]
     original_line: NotRequired[int | None]
     original_commit_id: NotRequired[str]
+    in_reply_to_id: NotRequired[int]
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,11 @@ class Repo:
 
     def comment(self, url: str, body: str) -> None:
         self.gh("pr", "comment", url, f"--body={body}")
+
+    def reply(self, number: str, comment_id: int, body: str) -> None:
+        """Answers an inline comment in its thread."""
+        thread = f"pulls/{number}/comments/{comment_id}/replies"
+        self.gh("api", f"repos/{{owner}}/{{repo}}/{thread}", f"--raw-field=body={body}")
 
     def gh(self, *arguments: str) -> str:
         try:

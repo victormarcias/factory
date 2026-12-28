@@ -6,6 +6,7 @@ from pathlib import Path
 
 from factory.errors import FactoryError
 from factory.git import Comment, Repo
+from factory.models import Finding
 
 REVIEW_TIMEOUT = 15 * 60
 POLL_SECONDS = 15
@@ -82,7 +83,7 @@ def table_findings(body: str) -> list[str]:
 
 def read_findings(
     comments: list[Comment], inline: list[Comment], head: str, since: str
-) -> list[str] | None:
+) -> list[Finding] | None:
     """None while the main review of the commit is missing."""
 
     def latest(header: str) -> str | None:
@@ -98,16 +99,24 @@ def read_findings(
     guide = latest(GUIDE)
     if guide is None:
         return None
-    findings = guide_findings(guide)
-    findings += table_findings(latest(SUGGESTIONS) or "")
-    findings += [
-        f"{comment.get('path')}:{comment.get('original_line')}\n{comment['body']}"
+    found: list[tuple[str, int | None]] = [
+        (text, None)
+        for text in guide_findings(guide) + table_findings(latest(SUGGESTIONS) or "")
+    ]
+    found += [
+        (
+            f"{comment.get('path')}:{comment.get('original_line')}\n{comment['body']}",
+            comment["id"],
+        )
         for comment in inline
         if comment["user"]["type"] == "Bot"
         and (comment["body"].startswith(INLINE) or KEY_ISSUE in comment["body"])
         and comment.get("original_commit_id") == head
     ]
-    return findings
+    return [
+        Finding(id=number, text=text, comment_id=comment_id)
+        for number, (text, comment_id) in enumerate(found, 1)
+    ]
 
 
 def wait_for_review(
@@ -117,7 +126,7 @@ def wait_for_review(
     workflows: list[str],
     sleep: Callable[[float], None],
     clock: Callable[[], float],
-) -> list[str]:
+) -> list[Finding]:
     """The findings of the review of `head`. Older reviews do not count."""
     deadline = clock() + REVIEW_TIMEOUT
     number = url.rstrip("/").rsplit("/", 1)[-1]

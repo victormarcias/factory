@@ -106,10 +106,12 @@ def findings_text(findings: list[Finding]) -> str:
 
 def finding_note(finding: Finding) -> str:
     why = ", its fix changes the spec" if finding.changes_spec else ""
-    return (
+    note = (
         f"🤖 Review finding not fixed{why} (score {finding.score}/10)."
-        f"\n\n**Why:** {finding.reason}\n\n---\n\n{finding.text}"
+        f"\n\n**Why:** {finding.reason}"
     )
+    # The thread of an inline comment already shows the finding
+    return note if finding.comment_id else f"{note}\n\n---\n\n{finding.text}"
 
 
 @dataclass(frozen=True)
@@ -131,17 +133,25 @@ class Factory:
         return RunBranch(Repo(Path(state.repo)), state.base, state.branch)
 
     def note_on_pr(self, state: State, findings: list[Finding]) -> None:
-        """Comments each finding once, even when the step is repeated."""
+        """Answers each finding once, even when the step is repeated.
+
+        An inline finding is answered in its thread, any other in a comment.
+        """
         if not findings:
             return
         repo = Repo(Path(state.repo))
         number = state.pr_url.rstrip("/").rsplit("/", 1)[-1]
         posted = {
-            c["body"].replace("\r\n", "\n").strip() for c in repo.issue_comments(number)
+            (c.get("in_reply_to_id"), c["body"].replace("\r\n", "\n").strip())
+            for c in repo.issue_comments(number) + repo.review_comments(number)
         }
         for finding in findings:
             body = finding_note(finding)
-            if body.strip() not in posted:
+            if (finding.comment_id, body.strip()) in posted:
+                continue
+            if finding.comment_id:
+                repo.reply(number, finding.comment_id, body)
+            else:
                 repo.comment(state.pr_url, body)
 
     def add_step(
@@ -387,7 +397,7 @@ class Factory:
     def await_review(self, state: State) -> Update:
         log("Review: waiting for PR Agent")
         repo = Path(state.repo)
-        texts = wait_for_review(
+        findings = wait_for_review(
             Repo(repo),
             state.pr_url,
             state.head,
@@ -395,7 +405,6 @@ class Factory:
             self.sleep,
             self.clock,
         )
-        findings = [Finding(id=n, text=text) for n, text in enumerate(texts, 1)]
         detail = sections(findings=findings_text(findings) or "No findings.")
         self.add_step(state, "Reviewer", "Review received", detail, state.pr_url)
         return {"findings": [f.model_dump() for f in findings]}
