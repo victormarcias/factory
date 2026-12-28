@@ -28,7 +28,15 @@ from conftest import (
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory import cli, dashboard
-from factory.dashboard import ICON, PAGE, PORT, Board, pr_link, serve_run
+from factory.dashboard import (
+    ICON,
+    PAGE,
+    PORT,
+    Board,
+    first_sentence,
+    pr_link,
+    serve_run,
+)
 from factory.errors import FactoryError
 from factory.journal import Journal
 from factory.models import Spec
@@ -340,6 +348,18 @@ def test_a_busy_port_stops_before_any_agent(
     assert git(root / "app", "branch", "--list", "feature/*") == ""
 
 
+@pytest.mark.parametrize(
+    ("text", "short"),
+    [
+        ("Adds a note.\nIt is short.", "Adds a note."),
+        ("Adds a note\nto the app. It is short.", "Adds a note to the app."),
+        ("Bumps to 1.2 today", "Bumps to 1.2 today"),
+    ],
+)
+def test_the_header_shows_the_first_sentence(text: str, short: str) -> None:
+    assert first_sentence(text) == short
+
+
 def test_a_rejected_start_announces_no_page(make_runs: MakeRuns) -> None:
     runs = make_runs(FakeAgent())
     urls: list[str] = []
@@ -601,7 +621,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         "step.dataset.stage !== view.stage",
         # Time, detail and what stays after a reload
         '"Courier New"',
-        'element("details", "", type)',
+        'element(opens ? "details" : "div", "", "step " + type)',
         "localStorage.setItem(key, JSON.stringify(view))",
         "JSON.parse(localStorage.getItem(key))",
         # A stage chosen before the key changes is saved under the new one
@@ -609,7 +629,9 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         'new EventSource("/events")',
         # Confetti, once
         'state.status !== "delivered" || localStorage.getItem(done)',
-        'element("a", "PR")',
+        # The links of the last stage
+        '["PR", state.pr_link]',
+        "[state.ticket, state.ticket_link]",
     ],
 )
 def test_the_page_has(part: str) -> None:

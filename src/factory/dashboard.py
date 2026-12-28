@@ -2,6 +2,7 @@
 
 import json
 import queue
+import re
 import socket
 import threading
 from collections.abc import Callable, Generator, Mapping
@@ -78,6 +79,11 @@ def pr_link(url: str) -> str:
     if parts.netloc != "github.com":
         return url
     return urlunsplit(parts._replace(netloc="linear.review"))
+
+
+def first_sentence(text: str) -> str:
+    """The text in its shortest form, for the header of the page."""
+    return re.split(r"(?<=[.!?])\s", " ".join(text.split()), maxsplit=1)[0]
 
 
 def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
@@ -184,12 +190,14 @@ class Board:
         steps = self.runs.journal.steps(ticket)
         urls = [step["url"] for step in steps if step["url"]]
         snapshot = self.runs.snapshot(ticket)
-        spec = snapshot.values.get("spec")
+        values = snapshot.values.get("spec")
+        spec = Spec.model_validate(values) if values else None
         template = self.runs.factory.settings.ticket_url
         return {
             "ticket": ticket,
             "ticket_link": template.replace("{ticket}", ticket),
-            "title": Spec.model_validate(spec).title if spec else "",
+            "title": spec.title if spec else "",
+            "summary": first_sentence(spec.summary) if spec else "",
             "run": self.runs.journal.run_id(ticket),
             "status": status,
             # Where the run is now. Empty when it ended

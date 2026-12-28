@@ -25,10 +25,13 @@ From `start` until the run ends, the program serves a page on
 `http://127.0.0.1:8001` and prints its URL. It does not open the browser. A
 busy port stops the run before anything starts.
 
+- The header shows the ticket, with a link to it, the title of the spec and a
+  one-sentence summary.
 - The stages Spec, Worker, Checks, Reviewer and Ready for Approval filter the
-  steps. In the last one, the pull request waits for the user. Each step has its
-  time and opens to show its detail: the spec, the files that a round touched,
-  why the round started and what changed in it.
+  steps. In the last one, the pull request waits for the user, with links to it
+  and to the ticket. Each step has its time. One with detail opens to show it:
+  the spec, the files that a round touched, why the round started and what
+  changed in it.
 - The page updates itself, and keeps the chosen stage and the open steps.
 - The Spec stage shows the ticket, each spec that the analyst wrote and each
   change that the user asked for. The spec is approved in the chat, and the page
