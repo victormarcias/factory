@@ -505,21 +505,31 @@
           shownPause = pause;
           drawPause(state.pause);
         }
-        if (state.ended) celebrate();
+        if (state.ended && !window.LOG) celebrate();
+      }
+
+      function listen() {
+        const source = new EventSource("/events");
+        source.onmessage = (event) => {
+          state = JSON.parse(event.data);
+          render();
+          if (state.ended) source.close();
+        };
+        source.onerror = () => {
+          byId("status").textContent = "Disconnected";
+          shownPause = null;
+          drawPause(null);
+        };
       }
 
       drawStages();
-      const source = new EventSource("/events");
-      source.onmessage = (event) => {
-        state = JSON.parse(event.data);
+      // A page with the log of its run inside has no server
+      if (window.LOG) {
+        state = window.LOG;
         render();
-        if (state.ended) source.close();
-      };
-      source.onerror = () => {
-        byId("status").textContent = "Disconnected";
-        shownPause = null;
-        drawPause(null);
-      };
+      } else {
+        listen();
+      }
     </script>
   </body>
 </html>

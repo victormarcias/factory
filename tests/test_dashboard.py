@@ -654,5 +654,40 @@ def test_the_page_has(part: str) -> None:
     assert part in PAGE.read_text()
 
 
+def test_the_log_opens_the_page_of_a_past_run(
+    root: Path,
+    make_runs: MakeRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[str],
+) -> None:
+    agent = FakeAgent()
+    run = command_line(root, make_runs(agent), agent, monkeypatch)
+    with started(run, monkeypatch) as page:
+        page.pause("spec")
+        run("resume", "dev-1", "approve")
+        last = page.state(ended)
+    shown = root / "data" / "DEV-1.html"
+
+    def logged() -> State:
+        line = next(x for x in shown.read_text().splitlines() if "window.LOG =" in x)
+        return json.loads(line.partition("window.LOG = ")[2].removesuffix(";"))
+
+    assert run("log", "dev-1")["status"] == "shown"
+    assert logged() == last
+    assert opened[-1] == shown.resolve().as_uri()
+
+    file = root / "log.json"
+    file.write_text(json.dumps({**last, "title": "</script>"}))
+    run("log", "dev-1", "--file", str(file))
+    assert logged()["title"] == "</script>"
+    assert shown.read_text().count("</script>") == PAGE.read_text().count("</script>")
+
+    file.write_text("not a log")
+    with pytest.raises(FactoryError, match="is not a log"):
+        run("log", "dev-1", "--file", str(file))
+    with pytest.raises(FactoryError, match="has no run"):
+        run("log", "dev-2")
+
+
 def test_the_port_of_the_dashboard() -> None:
     assert PORT == 8001

@@ -230,6 +230,20 @@ class Board:
             self.lock.wait_for(lambda: self.streams == 0, CLOSE_TIMEOUT)
 
 
+def last_state(runs: Runs, ticket: str) -> dict[str, object]:
+    """What the page of a run shows when nothing serves it."""
+    board = Board(runs, ticket)
+    board.end(runs.report(ticket))
+    return board.view()
+
+
+def page_with(state: Mapping[str, object]) -> str:
+    """The page with the state of a run inside, which needs no server."""
+    # No text of the run can close the script
+    data = json.dumps(state).replace("<", "\\u003c")
+    return PAGE.read_text().replace("<script>", f"<script>window.LOG = {data};", 1)
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 

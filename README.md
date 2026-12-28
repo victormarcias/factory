@@ -134,6 +134,15 @@ uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
 ```
 
+`log` opens the dashboard of a past run in the browser, to read it. It takes the
+run from the local history, or from a log file with `--file`, and leaves the
+page in `data/`. `/factory log <ticket>` does it with the log in the ticket:
+
+```bash
+uv run factory log DEV-12
+uv run factory log DEV-12 --file DEV-12-factory-log.json
+```
+
 `stdout` has one JSON line for each fact of the run, as it happens: spec
 written, spec approved, stop, decision, pull request and the reason of each
 rejected round. The last line is the result. The progress goes to `stderr`.

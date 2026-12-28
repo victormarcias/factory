@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, or asks the factory to build, resume, retry or abandon a ticket.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 rounds, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -22,6 +22,9 @@ process and ends with the status `sent`. Without that process, `resume` and
 
 Never write code, touch Git, open the pull request or decide a pause for the
 user, even when a run fails.
+
+`log <ticket>` goes to "The log of a run". Any other argument is a ticket to
+start.
 
 ## Start
 
@@ -100,3 +103,19 @@ A run keeps its ticket: no other ticket is opened for its stops, decisions or
 pull request. Only the user approves a spec, answers a blocked worker or
 abandons.
 Comments on the ticket start with 🤖.
+
+## The log of a run
+
+`/factory log <ticket>` opens the page of a past run in the browser. It starts
+nothing and changes nothing on the ticket.
+
+1. Read the attachments of the ticket. The logs are the ones whose title ends in
+   `factory-log.json`, one for each run. With more than one, ask which with a
+   multiple-choice question, by date.
+2. Download it right away, because its URL expires, to
+   `$PROJECTS_ROOT/factory/data/<ticket>-factory-log.json`:
+   `curl -fsSL -o <that file> "<url>"`.
+3. Run `log <ticket> --file <that file>`. When the ticket has no log, run
+   `log <ticket>`, which reads the local history.
+4. Say that the page is open. When there is no local run either, say that the
+   ticket has no log.

@@ -15,7 +15,7 @@ from typing import TextIO
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from factory.agent import CliAgent
-from factory.dashboard import PORT, answer_spec, serve_run
+from factory.dashboard import PORT, answer_spec, last_state, page_with, serve_run
 from factory.errors import Busy, FactoryError
 from factory.graph import Factory, log
 from factory.journal import Journal
@@ -42,6 +42,12 @@ def parser() -> argparse.ArgumentParser:
     )
     resume.add_argument(
         "--note", default="", help="what to change in the spec, or to tell the worker"
+    )
+
+    show = commands.add_parser("log", help="open the page of a past run")
+    show.add_argument("ticket")
+    show.add_argument(
+        "--file", type=Path, help="log of the run; the local history by default"
     )
 
     for name, text in (
@@ -91,6 +97,8 @@ def execute_here(
         runs = Runs(factory, SqliteSaver(connection))
         if options.command == "status":
             return runs.report(options.ticket)
+        if options.command == "log":
+            return show_log(runs, options.ticket, options.file, data)
         with single_run(data) as lock:
 
             def prepare() -> Work:
@@ -111,6 +119,20 @@ def execute_here(
                 webbrowser.open(url)
 
             return serve_run(runs, options.ticket, prepare, announce, port)
+
+
+def show_log(
+    runs: Runs, ticket: str, file: Path | None, data: Path
+) -> dict[str, object]:
+    """Opens the page of a run from its log, or from the local history."""
+    try:
+        state = json.loads(file.read_text()) if file else last_state(runs, ticket)
+    except ValueError as error:
+        raise FactoryError(f"{file} is not a log: {error}") from error
+    page = data.resolve() / f"{ticket.upper()}.html"
+    page.write_text(page_with(state))
+    webbrowser.open(page.as_uri())
+    return {"ticket": ticket.upper(), "status": "shown", "page": str(page)}
 
 
 def main() -> None:
