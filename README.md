@@ -6,7 +6,8 @@ Turns a ticket into a reviewed pull request with three agents.
 
 1. The analyst reads the ticket and the repo, and writes a spec: acceptance
    criteria, mode and the commands that check the work.
-2. The user approves the spec in the chat, asks for changes or abandons it.
+2. The user answers the open questions of the spec in the chat, asks for
+   changes or abandons it. A spec without them is approved on its own.
 3. The worker builds it on a `feature/<ticket>` branch. When something that only
    the user can solve stops it, the run pauses and asks.
 4. The checks run the commands of the spec and the commit hook. A failure goes

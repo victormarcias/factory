@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 iterations, while the user approves the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 iterations, while the user answers the open questions of the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -53,8 +53,7 @@ start.
    the user has no more of them.
 4. With changes, run `revise --note "<every change>"` once, with each question
    next to its answer. The new spec arrives in another `spec_written` fact.
-5. Without changes, ask with a multiple-choice question: `approve` or
-   `abandon`. Only the user approves.
+5. Without open questions or changes, run `approve` without asking.
 
 Both are `resume <ticket> <action>`. The page stays on the same URL.
 
@@ -101,8 +100,8 @@ multiple-choice question, offering only what `actions` lists:
 `resume <ticket> continue --note "<answer>"`, or `abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
-pull request. Only the user approves a spec, answers a blocked worker or
-abandons.
+pull request. Only the user answers the questions of a spec or a blocked worker,
+and only the user abandons.
 Comments on the ticket start with 🤖.
 
 ## The log of a run
