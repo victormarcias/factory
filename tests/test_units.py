@@ -14,10 +14,14 @@ from factory.prompts import rules
 from factory.settings import ROOT, load_settings
 
 
+def settings_rules(arguments: list[str], kind: str) -> list[str]:
+    found = next(a for a in arguments if a.startswith("--settings="))
+    return json.loads(found.removeprefix("--settings="))["permissions"][kind]
+
+
 def permissions(commands: list[str] | None) -> tuple[list[str], list[str]]:
     arguments = build_arguments(WorkerReport, "m", Path("/repo"), commands)
-    found = next(a for a in arguments if a.startswith("--settings="))
-    allowed = json.loads(found.removeprefix("--settings="))["permissions"]["allow"]
+    allowed = settings_rules(arguments, "allow")
     tools = next(a for a in arguments if a.startswith("--tools="))
     return allowed, tools.removeprefix("--tools=").split(",")
 
@@ -28,10 +32,21 @@ def test_readers_cannot_edit_or_run() -> None:
     assert allowed == tools
 
 
-def test_the_worker_only_runs_the_commands_of_the_spec() -> None:
+def test_the_worker_only_runs_git_rm_and_the_commands_of_the_spec() -> None:
     allowed, _ = permissions(["uv run pytest"])
     shell = [rule for rule in allowed if rule.startswith("Bash")]
-    assert shell == ["Bash(uv run pytest)", "Bash(uv run pytest *)"]
+    assert shell == [
+        "Bash(git rm *)",
+        "Bash(uv run pytest)",
+        "Bash(uv run pytest *)",
+    ]
+
+
+def test_no_denied_rule_covers_git_rm_and_gh_stays_denied() -> None:
+    arguments = build_arguments(WorkerReport, "m", Path("/repo"), ["pytest"])
+    denied = settings_rules(arguments, "deny")
+    assert [rule for rule in denied if rule.startswith("Bash")] == ["Bash(gh *)"]
+    assert "--permission-mode=dontAsk" in arguments
 
 
 @pytest.mark.parametrize(
@@ -60,6 +75,11 @@ def test_a_good_answer_is_read_with_its_cost() -> None:
 )
 def test_unsafe_commands_are_refused(command: str) -> None:
     assert invalid_command(command) is not None
+
+
+@pytest.mark.parametrize("command", ["git rm note.txt", "gh pr merge"])
+def test_git_and_gh_are_never_commands_of_a_spec(command: str) -> None:
+    assert "belongs to the factory" in (invalid_command(command) or "")
 
 
 def test_plain_commands_are_accepted() -> None:

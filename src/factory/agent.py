@@ -14,12 +14,13 @@ from factory.process import run
 
 READ_TOOLS = ("Read", "Glob", "Grep")
 WRITE_TOOLS = ("Edit", "Write")
+# The only Git command of an agent that changes something
+REMOVE_RULE = "Bash(git rm *)"
 DENIED = (
     "Read(**/.env)",
     "Read(**/.env.*)",
     "Read(**/.cv-secret)",
     "Edit(**/.git/**)",
-    "Bash(git *)",
     "Bash(gh *)",
 )
 
@@ -79,7 +80,7 @@ def build_arguments(
     allowed: list[str] = list(READ_TOOLS)
     if commands is not None:
         tools += [*WRITE_TOOLS, "Bash"]
-        allowed += WRITE_TOOLS
+        allowed += [*WRITE_TOOLS, REMOVE_RULE]
         for command in commands:
             allowed += [f"Bash({command})", f"Bash({command} *)"]
     settings = {"permissions": {"allow": allowed, "deny": list(DENIED)}}

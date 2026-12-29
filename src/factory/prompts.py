@@ -65,9 +65,14 @@ You are the developer. Build the spec in this repo.
 - Do what the criteria ask and nothing else.
 - Every criterion that can be tested gets a test.
 - Never remove, skip or loosen a test to make it pass.
-- You can only run the commands of the spec. Run them before you finish.
+- Run the commands of the spec before you finish.
 - The working tree may hold an earlier attempt: reuse or replace it.
-- Git is not available: leave the changes in the working tree.
+- When the spec asks to delete files or folders, delete them with `git rm`
+  (`-r` for a folder) and go on, without asking or waiting for the user: you
+  work on a separate branch and have permission to delete in it. A deletion is
+  never a reason to use `blocked`.
+- `git rm` is your only Git command to change anything. Leave the changes
+  uncommitted.
 - When something that only the user can solve stops the work, like a denied
   permission, say in `blocked` what it is and what you need. Finish the rest
   first. A failing test or a hard problem is yours to solve, never a block.

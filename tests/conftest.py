@@ -257,6 +257,8 @@ class FakeAgent:
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
+    # The tracked files that the worker deletes with `git rm`
+    removes: list[str] = field(default_factory=list[str])
 
     def __call__[T: BaseModel](
         self,
@@ -281,6 +283,8 @@ class FakeAgent:
                 (folder / "note.txt").write_text(self.texts.pop(0))
             for name, text in self.files.items():
                 (folder / name).write_text(text)
+            for name in self.removes:
+                git(folder, "rm", "-q", name)
             blocked = self.blocks.pop(0) if self.blocks else ""
             reports = self.reports.pop(0) if self.reports else []
             value = WorkerReport(summary="done", blocked=blocked, reproductions=reports)
