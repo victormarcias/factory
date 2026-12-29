@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from factory.errors import FactoryError
-from factory.models import Finding, Spec
+from factory.models import Finding, RepoCommand, Spec
 
 DIFF_LIMIT = 200_000
 
@@ -15,8 +15,10 @@ build and a reviewer can check. Read the repo first. You only read.
   the ticket asks and nothing else.
 - Write the criteria and the questions in the language of the ticket. The
   title and the summary are in English.
-- Mode `project` changes the current repo. Its commands are the tests, the
-  linter and the build that the repo already uses.
+- Mode `project` changes the current repo.
+- `commands` holds only what this ticket needs of its own, such as a build.
+  The factory finds and runs the tests of the repo, and its commit hook runs
+  the linter: leave both out. The list may be empty.
 - Mode `prototype` creates something new and small in its own folder. Its path
   is `{prototypes_dir}/<name>`. One or two commands that prove it works are
   enough.
@@ -65,6 +67,8 @@ You are the developer. Build the spec in this repo.
 - Do what the criteria ask and nothing else.
 - Every criterion that can be tested gets a test.
 - Never remove, skip or loosen a test to make it pass.
+- When a test fails, fix the cause in the code. Change a test only when the
+  spec changes that behavior, or when the test itself is wrong.
 - Run the commands of the spec before you finish.
 - The working tree may hold an earlier attempt: reuse or replace it.
 - When the spec asks to delete files or folders, delete them with `git rm`
@@ -78,6 +82,42 @@ You are the developer. Build the spec in this repo.
   first. A failing test or a hard problem is yours to solve, never a block.
 """
 
+TESTER = """\
+You are the tester. Find the tests that exist in `{scope}` and run them. You do
+not change any file, and you run nothing but the script below.
+
+- Look for tests in every folder of `{scope}`, and nowhere else: manifests,
+  config files, CI workflows and test folders tell how they run.
+- Only tests: no linter, build or deploy.
+- Run each test command with its own call, in the foreground, like this:
+  `{script} <folder> '<command>'`
+  `<folder>` is relative to `{scope}`. `<command>` is one quoted argument with
+  one program: no pipes, no `&&`, no variables, no `*`.
+- The script records each result. A command that it already ran is not run
+  again: it answers with the first result.
+- When the tests cannot start without their dependencies, install them with the
+  script first, and leave that command out of `commands`.
+- Report in `commands` every test command that you found, with the same folder
+  and command that you gave to the script. Without tests, run nothing and leave
+  it empty.
+"""
+
+WORKER_TESTS = """\
+The repo has these tests. The factory runs them after you, and you can run them
+too:
+"""
+
+WORKER_BROKEN = """\
+The tests of the repo already failed before this change, and the user chose to
+have them repaired in the same pull request. Fix them too.
+"""
+
+REVIEWER_BROKEN = """\
+The tests of the repo already failed before this change, and the user chose to
+have them repaired in the same pull request. That repair is part of the change,
+even if no criterion covers it.
+"""
+
 WORKER_UNCONFIRMED = """\
 A finding marked `unconfirmed` could not be checked by reading. For each one,
 write a test that reproduces it. If the test fails, fix the code and keep the
@@ -87,15 +127,16 @@ test did.
 """
 
 REVIEWER = """\
-You are the reviewer. The commands of the spec already passed. Decide whether
-the change meets each criterion. You only read.
+You are the reviewer. The tests of the repo and the commands of the spec
+already passed. Decide whether the change meets each criterion. You only read.
 
 - Judge the code, not the intentions. Quote the file and line as evidence.
 - A criterion without evidence is not met.
 - `problems` holds only bugs that break what the spec asks or something that
   worked before. Style and ideas for later stay out.
-- Set `tests_weakened` when a test was removed, skipped or loosened without the
-  spec asking for it, or when a new test cannot fail.
+- Set `tests_weakened` when a test was removed, skipped or loosened, or when a
+  new test cannot fail. A changed test is right only when the spec changes that
+  behavior, or when the test itself was wrong.
 - An automatic reviewer reads the pull request after you. Choose its `effort`:
   `high` for a change that can lose data, open a security hole, or break
   concurrency, money or a public contract, or for logic that is hard to
@@ -173,6 +214,7 @@ def verdicts_prompt(
     findings: list[Finding],
     left: list[Finding],
     note: str,
+    broken: str = "",
 ) -> str:
     earlier = [
         f"<earlier_finding number={number} kind={f.kind}>\n{f.text}\n"
@@ -183,6 +225,7 @@ def verdicts_prompt(
         REVIEWER_VERDICTS,
         rules,
         spec_text(spec),
+        broken_text(REVIEWER_BROKEN, broken),
         diff_text(diff),
         "Earlier reviews left these findings without a fix." if earlier else "",
         *earlier,
@@ -191,9 +234,32 @@ def verdicts_prompt(
     )
 
 
+def tester_prompt(scope: Path, script: str, missing: list[RepoCommand]) -> str:
+    listed = "\n".join(f"- `{c.command}` in {c.folder}" for c in missing)
+    return join(
+        TESTER.format(scope=scope, script=script),
+        "You reported these test commands and did not run them. Run each one "
+        "with the script, and report them again."
+        if missing
+        else "",
+        section("missing_commands", listed),
+    )
+
+
+def broken_text(instruction: str, log: str) -> str:
+    return join(instruction, section("failing_tests", log)) if log else ""
+
+
 def worker_prompt(
-    request: str, spec: Spec, rules: str, feedback: str, findings: list[Finding]
+    request: str,
+    spec: Spec,
+    rules: str,
+    feedback: str,
+    findings: list[Finding],
+    tests: list[RepoCommand],
+    broken: str,
 ) -> str:
+    listed = "\n".join(f"- `{c.command}` in {c.folder}" for c in tests)
     marked = [
         finding_text(f, mark=" unconfirmed" if f.unchecked else "") for f in findings
     ]
@@ -202,6 +268,8 @@ def worker_prompt(
         rules,
         section("ticket", request),
         spec_text(spec),
+        join(WORKER_TESTS, listed) if tests else "",
+        broken_text(WORKER_BROKEN, broken),
         "The pull request is open and its review left findings. Fix them too."
         if findings
         else "",
@@ -222,10 +290,11 @@ def diff_text(diff: str) -> str:
     )
 
 
-def reviewer_prompt(spec: Spec, rules: str, diff: str) -> str:
+def reviewer_prompt(spec: Spec, rules: str, diff: str, broken: str = "") -> str:
     return join(
         REVIEWER + (REVIEWER_PROTOTYPE if spec.mode == "prototype" else ""),
         rules,
         spec_text(spec),
+        broken_text(REVIEWER_BROKEN, broken),
         diff_text(diff),
     )

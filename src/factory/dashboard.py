@@ -101,6 +101,21 @@ def pause_view(runs: Runs, ticket: str, number: int, error: str) -> Pause:
             "actions": [],
             "note": False,
         }
+    if waiting["waiting_for"] == "tests":
+        reason = waiting.get("reason", "")
+        return {
+            "id": number,
+            "kind": "tests",
+            "happened": f"The tests of the repo already fail:\n\n{reason}",
+            "changes": changes,
+            "actions": [
+                choice(
+                    "fix", "Fix", "The worker repairs them in the same pull request."
+                ),
+                abandon,
+            ],
+            "note": False,
+        }
     return {
         "id": number,
         "kind": "blocked",

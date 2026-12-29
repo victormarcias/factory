@@ -1,8 +1,8 @@
-"""The checks that need no agent: the commands of the spec and the linter."""
+"""What a check needs around its commands: the change, secrets and linter."""
 
 import shlex
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable
 from pathlib import Path
 
 from factory.git import RunBranch, secret_files
@@ -29,20 +29,20 @@ def invalid_command(command: str) -> str | None:
 
 def run_checks(
     branch: RunBranch,
-    folder: Path,
-    commands: Sequence[str],
-    timeout: float,
+    verify: Callable[[], str],
     *,
     may_be_unchanged: bool = False,
 ) -> str:
-    """Returns the first failure, or an empty text when everything passes."""
+    """Returns why the change fails, or an empty text when everything passes.
+
+    `verify` runs the commands and the tests, and returns their failures.
+    """
     branch.stage()
     if not branch.staged_files():
         # Without a change there is nothing for the commands to check
         return "" if may_be_unchanged else "Nothing changed in the repo."
-    for command in commands:
-        if failure := run_command(command, folder, timeout):
-            return failure
+    if failure := verify():
+        return failure
     # The commands may have written files of their own
     branch.stage()
     if failure := secret_failure(branch.staged_files()):
@@ -75,16 +75,20 @@ def draft_blocker(branch: RunBranch) -> str:
     return secret_failure(branch.changed_files())
 
 
-def run_command(command: str, folder: Path, timeout: float) -> str:
+def execute(command: str, folder: Path, timeout: float) -> tuple[int, str]:
+    """The exit code and the output. The codes of the failures are the shell's."""
     try:
         result = run(shlex.split(command), folder, timeout=timeout)
     except OSError as error:
-        return f"`{command}` cannot start: {error}"
+        return 127, f"It cannot start: {error}"
     except subprocess.TimeoutExpired:
-        return f"`{command}` ran out of time."
-    if result.code == 0:
-        return ""
-    return describe(f"`{command}`", result.output + result.errors)
+        return 124, "It ran out of time."
+    return result.code, result.output + result.errors
+
+
+def run_command(command: str, folder: Path, timeout: float) -> str:
+    code, output = execute(command, folder, timeout)
+    return describe(f"`{command}`", output) if code else ""
 
 
 def describe(name: str, output: str) -> str:

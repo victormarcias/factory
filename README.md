@@ -16,24 +16,27 @@
 
 [Español](README.es.md)
 
-Turns a ticket into a reviewed pull request with three agents.
+Turns a ticket into a reviewed pull request with four agents.
 
 ![Flow from the ticket to the reviewed pull request](docs/flow.svg)
 
 1. The analyst reads the ticket and the repo, and writes a spec: acceptance
-   criteria, mode and the commands that check the work.
+   criteria, mode and the commands of the ticket that check the work.
 2. The user answers the open questions of the spec in the chat, asks for
    changes or abandons it. A spec without them is approved on its own.
-3. The worker builds it on a `feature/<ticket>` branch. When something that only
-   the user can solve stops it, the run pauses and asks.
-4. The checks run the commands of the spec and the commit hook. A failure goes
-   back to the worker without calling the reviewer.
-5. The reviewer compares the diff with each criterion, and rejects weakened
+3. The tester finds the tests of the repo and runs them on the new
+   `feature/<ticket>` branch. When they already fail, the run pauses and asks.
+4. The worker builds the change on that branch. When something that only the
+   user can solve stops it, the run pauses and asks.
+5. The checks run the commands of the spec, the tests of the repo, which the
+   tester runs again, and the commit hook. A failure goes back to the worker
+   without calling the reviewer.
+6. The reviewer compares the diff with each criterion, and rejects weakened
    tests. It also chooses the effort of the PR Agent review.
-6. The change is committed, pushed and opened as a pull request. The factory
+7. The change is committed, pushed and opened as a pull request. The factory
    waits for its review, attends each finding and waits for the review of each
    fix, until nothing is left to fix.
-7. Ready for Approval: the user checks the pull request and merges it.
+8. Ready for Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
 
@@ -59,9 +62,9 @@ stops the run before anything starts.
   change that the user asked for. The spec is approved in the chat, and the page
   shows that it waits.
 - The other pauses are answered with buttons: a blocked worker, which can go on
-  with a note from the user, and a failed step, which can be retried. Both can
-  be abandoned. Each question shows what happened, what changes and what each
-  option does.
+  with a note from the user, tests that already fail, which can be fixed, and a
+  failed step, which can be retried. All of them can be abandoned. Each question
+  shows what happened, what changes and what each option does.
 - The "PR" link opens the pull request in `linear.review`.
 - Confetti falls when the pull request is ready to review.
 
@@ -78,6 +81,34 @@ log that is still there from an earlier run is renamed to
 `/factory` attaches the log to the ticket when the run ends, as a new
 attachment, and deletes the local copy once attached. A log that stays in
 `data/` is pending, and the next `/factory <ticket>` uploads it.
+
+## Tests
+
+The tester is the agent that runs the tests of the repo, with the cheapest
+model. It edits no file, and its only command is a script of the factory that
+records each command, its exit code and its output. The script runs one program
+without a shell, with the time limit of `command_timeout_minutes`, and refuses
+`git`, `gh` and shell characters. The code decides from that record whether the
+tests passed.
+
+- In `project` mode it looks for tests in the whole repo, and in `prototype`
+  mode in the folder of the prototype.
+- It runs before the worker starts and in every iteration before the reviewer.
+- When it reports a test command that the record does not have, it is called
+  once more. If the command is still missing, the step fails, and can be retried
+  or abandoned. This spends no iteration.
+- A command of the spec that is also a test of the repo, in the same folder,
+  runs once in each check.
+- A repo without tests gets the commands of the spec and the commit hook.
+
+Tests that already fail before the worker pause the run, with their log:
+
+- `fix`: the worker repairs them in the same pull request.
+- `abandon`: the run ends as `abandoned`.
+
+The worker fixes the cause of a failure. It changes a test only when the spec
+changes that behavior or the test is wrong, and the reviewer rejects a weakened
+test.
 
 ## Iteration limit
 
@@ -158,10 +189,10 @@ review, is answered in a new comment that quotes it.
 
 ## Modes
 
-| Mode        | Where                               | Checks                      |
-| ----------- | ----------------------------------- | --------------------------- |
-| `project`   | The repo of the ticket              | Its tests, linter and build |
-| `prototype` | A new folder in the prototypes repo | One or two commands         |
+| Mode        | Where                               | Checks                                    |
+| ----------- | ----------------------------------- | ----------------------------------------- |
+| `project`   | The repo of the ticket              | Tests of the repo, commands of the ticket |
+| `prototype` | A new folder in the prototypes repo | Tests of the folder, one or two commands  |
 
 ## Setup
 
@@ -201,6 +232,7 @@ and `retry` answer it, serve the dashboard again and keep running until it ends:
 
 ```bash
 uv run factory resume DEV-12 continue --note "Leave that file out"
+uv run factory resume DEV-12 fix
 uv run factory resume DEV-12 abandon
 uv run factory retry DEV-12
 ```
@@ -228,10 +260,13 @@ of each rejected iteration. The last line is the result. The progress goes to
   the approval of its spec counts as working.
 - The branch starts from the remote copy of the checked-out branch, which has
   to be `develop` in a repo that has one. The pull request goes to it.
-- The agents edit only inside the repo. The worker can delete its tracked files
-  and folders with `git rm`, and the agents have no other Git command that
-  changes anything. The commands of the spec run the code that the worker
-  wrote, with the permissions of the user.
+- The agents edit only inside the repo. The worker can run the commands of the
+  spec and the test commands that the tester ran before it started. It can
+  delete tracked files and folders with `git rm`, and the agents have no other
+  Git command that changes anything.
+- The commands of the spec and the tests run the code that the worker wrote,
+  with the permissions of the user. The tester chooses the commands that it
+  gives to the script, and they run without asking the user.
 
 ## Development
 

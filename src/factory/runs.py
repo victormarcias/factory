@@ -33,7 +33,7 @@ class Waiting(TypedDict):
     repo: str
     # The spec, when the run waits for its approval
     spec: NotRequired[dict[str, object]]
-    # What blocks the worker, when that is why the run waits
+    # What blocks the worker, or how the tests fail, when that is why it waits
     reason: NotRequired[str]
 
 

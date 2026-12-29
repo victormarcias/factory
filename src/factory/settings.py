@@ -17,6 +17,7 @@ class Models(BaseModel):
     analyst: str
     worker: str
     reviewer: str
+    tester: str
 
 
 class Settings(BaseModel):

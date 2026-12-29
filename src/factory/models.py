@@ -42,12 +42,27 @@ class Spec(Strict):
         description="Folder where the commands run, relative to the repo root"
     )
     commands: list[str] = Field(
-        min_length=1,
-        description="Commands that must exit with 0, in order: tests, linter, build",
+        description="Commands of this ticket that must exit with 0, in order. "
+        "Without the tests and the linter of the repo",
     )
     questions: list[Question] = Field(
         description="What the ticket leaves open and the user has to decide"
     )
+
+
+class RepoCommand(Strict):
+    """A test command of the repo."""
+
+    folder: str = Field(description="Folder where it runs, `.` for the first one")
+    command: str = Field(min_length=1, description="As it was given to the script")
+
+
+class SuiteReport(Strict):
+    commands: list[RepoCommand] = Field(
+        description="Every test command found. Empty when there are no tests"
+    )
+    passed: bool = Field(description="Every test command exited with 0")
+    summary: str
 
 
 class Reproduction(Strict):
@@ -171,6 +186,10 @@ class State(Strict):
     tree: str = ""
     # Why the last iteration was rejected. Empty means it passed.
     feedback: str = ""
+    # The test commands of the repo that ran before the first change
+    tests: list[RepoCommand] = Field(default_factory=list[RepoCommand])
+    # How the tests failed before the first change. Empty when they passed.
+    broken: str = ""
     # What stops the worker. Empty while it can go on.
     blocked: str = ""
     # Effort of the PR Agent review, and why the reviewer chose it
@@ -201,6 +220,16 @@ class State(Strict):
     def folder(self) -> Path:
         """Where the commands of the spec run."""
         return (Path(self.repo) / self.current_spec.path).resolve()
+
+    @property
+    def repo_folder(self) -> Path:
+        return Path(self.repo).resolve()
+
+    @property
+    def test_scope(self) -> Path:
+        """Where the tester looks for tests."""
+        prototype = self.current_spec.mode == "prototype"
+        return self.folder if prototype else self.repo_folder
 
     @property
     def pending_findings(self) -> list[Finding]:

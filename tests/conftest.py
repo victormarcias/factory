@@ -1,4 +1,5 @@
 import json
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -9,15 +10,17 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
-from factory.agent import Answer
+from factory.agent import Answer, Script
 from factory.graph import Factory
 from factory.journal import Journal
 from factory.models import (
     CriterionResult,
     Kind,
+    RepoCommand,
     Reproduction,
     Review,
     Spec,
+    SuiteReport,
     Verdict,
     Verdicts,
     WorkerReport,
@@ -259,6 +262,29 @@ class FakeAgent:
     files: dict[str, str] = field(default_factory=dict[str, str])
     # The tracked files that the worker deletes with `git rm`
     removes: list[str] = field(default_factory=list[str])
+    # The test commands of the repo, which the tester finds and runs
+    suite: list[str] = field(default_factory=list[str])
+    # What each call of the tester reports without running, while there are any
+    skips: list[list[str]] = field(default_factory=list[list[str]])
+    # The prompt and folder of each call of the tester, apart from `calls`
+    testing: list[tuple[str, Path]] = field(default_factory=list[tuple[str, Path]])
+    tester_cost: float = 0.0
+
+    def tester(self, prompt: str, folder: Path, script: Script) -> SuiteReport:
+        """Runs the real script, as the tester does."""
+        self.testing.append((prompt, folder))
+        skipped = self.skips.pop(0) if self.skips else []
+        for command in self.suite:
+            if command not in skipped:
+                words = [*shlex.split(script.command), ".", command]
+                subprocess.run(words, check=False, cwd=folder, capture_output=True)
+        found = dict.fromkeys([*self.suite, *skipped])
+        return SuiteReport(
+            commands=[RepoCommand(folder=".", command=c) for c in found],
+            # It always claims success: only the record counts
+            passed=True,
+            summary="done",
+        )
 
     def __call__[T: BaseModel](
         self,
@@ -269,7 +295,13 @@ class FakeAgent:
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        script: Script | None = None,
     ) -> Answer[T]:
+        if schema is SuiteReport:
+            assert script
+            assert model == "tester"
+            report = self.tester(prompt, folder, script)
+            return Answer(schema.model_validate(report.model_dump()), self.tester_cost)
         self.calls.append((model, prompt))
         granted = None if commands is None else list(commands)
         self.permissions.append((schema.__name__, granted))
@@ -340,6 +372,7 @@ def make_runs(root: Path) -> Callable[..., Runs]:
                 analyst="analyst",
                 worker="worker",
                 reviewer="reviewer",
+                tester="tester",
             ),
         )
         clock = FakeClock()

@@ -4,14 +4,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from factory import prompts
-from factory.agent import Agent, Answer
-from factory.models import Review, Spec, State, Verdicts, WorkerReport
+from factory.agent import Agent, Answer, Script
+from factory.models import (
+    RepoCommand,
+    Review,
+    Spec,
+    State,
+    SuiteReport,
+    Verdicts,
+    WorkerReport,
+)
 from factory.settings import Settings, find_repo
 
 
 @dataclass(frozen=True)
 class Roles:
-    """Only the worker gets commands, so the other calls just read."""
+    """The worker gets commands and the tester its script. The rest just read."""
 
     settings: Settings
     root: Path
@@ -59,11 +67,25 @@ class Roles:
                 state.findings,
                 state.left,
                 note,
+                state.broken,
             ),
             Verdicts,
             model=self.settings.models.reviewer,
             folder=folder,
             repo=repo,
+        )
+
+    def tester(
+        self, state: State, script: Script, missing: list[RepoCommand]
+    ) -> Answer[SuiteReport]:
+        scope = state.test_scope
+        return self.agent(
+            prompts.tester_prompt(scope, script.command, missing),
+            SuiteReport,
+            model=self.settings.models.tester,
+            folder=scope,
+            repo=scope,
+            script=script,
         )
 
     def worker(self, state: State) -> Answer[WorkerReport]:
@@ -75,18 +97,24 @@ class Roles:
                 self.rules(repo, folder),
                 state.feedback,
                 state.pending_findings,
+                state.tests,
+                state.broken,
             ),
             WorkerReport,
             model=self.settings.models.worker,
             folder=folder,
             repo=repo,
-            commands=spec.commands,
+            commands=list(
+                dict.fromkeys([*spec.commands, *(t.command for t in state.tests)])
+            ),
         )
 
     def reviewer(self, state: State, diff: str) -> Answer[Review]:
         repo, folder = Path(state.repo), state.folder
         return self.agent(
-            prompts.reviewer_prompt(state.current_spec, self.rules(repo, folder), diff),
+            prompts.reviewer_prompt(
+                state.current_spec, self.rules(repo, folder), diff, state.broken
+            ),
             Review,
             model=self.settings.models.reviewer,
             folder=folder,

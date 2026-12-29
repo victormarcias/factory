@@ -38,7 +38,7 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("ticket")
     resume.add_argument(
         "action",
-        choices=["approve", "revise", "continue", "abandon"],
+        choices=["approve", "revise", "continue", "fix", "abandon"],
     )
     resume.add_argument(
         "--note", default="", help="what to change in the spec, or to tell the worker"

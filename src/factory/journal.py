@@ -21,6 +21,8 @@ STAGES: dict[str, Stage] = {
     "analyst": "Spec",
     "approve_spec": "Spec",
     "prepare": "Worker",
+    "baseline": "Checks",
+    "ask_tests": "Checks",
     "next_iteration": "Worker",
     "worker": "Worker",
     "ask_user": "Worker",

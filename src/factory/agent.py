@@ -26,6 +26,14 @@ DENIED = (
 
 
 @dataclass(frozen=True)
+class Script:
+    """The only command of an agent that reads and runs, with its time limit."""
+
+    command: str
+    timeout: float
+
+
+@dataclass(frozen=True)
 class Answer[T: BaseModel]:
     value: T
     cost_usd: float
@@ -41,8 +49,12 @@ class Agent(Protocol):
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        script: Script | None = None,
     ) -> Answer[T]:
-        """Without commands the agent only reads. With them it also edits."""
+        """Without commands the agent only reads. With them it also edits.
+
+        With a script it reads, and runs that command and no other.
+        """
         ...
 
 
@@ -59,8 +71,9 @@ class CliAgent:
         folder: Path,
         repo: Path,
         commands: Sequence[str] | None = None,
+        script: Script | None = None,
     ) -> Answer[T]:
-        arguments = build_arguments(schema, model, repo, commands)
+        arguments = build_arguments(schema, model, repo, commands, script)
         try:
             result = run(arguments, folder, text=prompt, timeout=self.timeout)
         except FileNotFoundError as error:
@@ -75,6 +88,7 @@ def build_arguments(
     model: str,
     repo: Path,
     commands: Sequence[str] | None,
+    script: Script | None = None,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
@@ -83,7 +97,17 @@ def build_arguments(
         allowed += [*WRITE_TOOLS, REMOVE_RULE]
         for command in commands:
             allowed += [f"Bash({command})", f"Bash({command} *)"]
-    settings = {"permissions": {"allow": allowed, "deny": list(DENIED)}}
+    settings: dict[str, object] = {}
+    if script:
+        tools.append("Bash")
+        allowed.append(f"Bash({script.command} *)")
+        # The script stops a slow command and records it before the agent does
+        limit = str(int((script.timeout + 60) * 1000))
+        settings["env"] = {
+            "BASH_DEFAULT_TIMEOUT_MS": limit,
+            "BASH_MAX_TIMEOUT_MS": limit,
+        }
+    settings["permissions"] = {"allow": allowed, "deny": list(DENIED)}
     return [
         "claude",
         "--print",

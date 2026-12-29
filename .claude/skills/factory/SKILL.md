@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Turn a Linear ticket into a reviewed pull request with an analyst, a worker and a reviewer agent, in up to 5 iterations, while the user answers the open questions of the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
+description: Turn a Linear ticket into a reviewed pull request with an analyst, a tester, a worker and a reviewer agent, in up to 5 iterations, while the user answers the open questions of the spec in the chat, answers the pauses on the run's page and merges the pull request. Use when the user runs /factory with a ticket id, asks the factory to build, resume, retry or abandon a ticket, or runs /factory log <ticket> to see a past run.
 model: sonnet
 metadata:
   author: Victor Marcias
@@ -71,9 +71,17 @@ is one comment on the ticket, in short lines:
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
 
-The user answers these pauses on the page: a blocked worker and a failed step,
-also when the analyst fails. When a `stopped` fact arrives, show its reason in
-the chat with the URL of the page.
+The user answers these pauses on the page: a blocked worker, tests that already
+fail and a failed step, also when the analyst or the tester fails. When a
+`stopped` fact arrives, show its reason in the chat with the URL of the page.
+
+## Tests
+
+The tester finds the tests of the repo and runs them before the worker starts
+and in every iteration before the reviewer. When they already fail before the
+worker, the run waits: `fix` has the worker repair them in the same pull
+request, and `abandon` ends the run. The worker can run the commands of the
+spec, the test commands that the tester ran before it started and `git rm`.
 
 ## Reviews
 
@@ -111,13 +119,15 @@ its log as "Saving the log" says.
 
 `resume` and `retry` answer a run only when its process is gone, and serve the
 page again. Run `retry <ticket>` for a `stopped` run. For one that is `waiting`
-for the worker, show the `reason` that `status` returns and ask with a
-multiple-choice question, offering only what `actions` lists:
-`resume <ticket> continue --note "<answer>"`, or `abandon`.
+for the worker or for the tests, show the `reason` that `status` returns and ask
+with a multiple-choice question, offering only what `actions` lists:
+`resume <ticket> continue --note "<answer>"`, `resume <ticket> fix`, or
+`abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
 pull request. Only a `new_ticket` fact opens one. Only the user answers the
-questions of a spec or a blocked worker, and only the user abandons.
+questions of a spec, a blocked worker or failing tests, and only the user
+abandons.
 Comments on the ticket start with 🤖.
 
 ## Saving the log

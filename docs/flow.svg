@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680"
-    viewBox="0 0 1200 680" role="img"
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"
+    viewBox="0 0 1200 800" role="img"
     aria-label="Flow from the ticket to the reviewed pull request">
   <style>
     svg {
@@ -37,7 +37,7 @@
       <path class="head" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-  <rect class="bg" width="1200" height="680" rx="12"/>
+  <rect class="bg" width="1200" height="800" rx="12"/>
 
   <!-- Spec -->
   <rect class="box in" x="30" y="70" width="240" height="70" rx="10"/>
@@ -52,76 +52,90 @@
   <rect class="box out" x="930" y="70" width="240" height="70" rx="10"/>
   <text class="t" x="946" y="100">Unresolved</text>
   <text class="s" x="946" y="123">draft or unchanged PR</text>
-  <path class="a" d="M830 230V210H1050V140" marker-end="url(#ar)"/>
+  <path class="a" d="M830 350V210H1050V140" marker-end="url(#ar)"/>
   <text class="s mid" x="950" y="202">5 iterations used up</text>
 
+  <!-- Tests before the first change -->
+  <rect class="box logic" x="30" y="220" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="250">Tester</text>
+  <text class="s" x="46" y="273">runs the repo's tests</text>
+  <rect class="box client" x="330" y="220" width="240" height="70" rx="10"/>
+  <text class="t" x="346" y="250">User</text>
+  <text class="s" x="346" y="273">fix them or abandon</text>
+  <path class="a" d="M270 255H330" marker-end="url(#ar)"/>
+  <text class="s mid" x="300" y="246">fail</text>
+  <path class="a" d="M450 290V320H210V350" marker-end="url(#ar)"/>
+  <text class="s mid" x="330" y="312">fix</text>
+
   <!-- Build -->
-  <rect class="box logic" x="30" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="46" y="260">Worker</text>
-  <text class="s" x="46" y="283">builds the change</text>
-  <rect class="box logic" x="330" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="346" y="260">Checks</text>
-  <text class="s" x="346" y="283">run the spec's commands</text>
-  <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="260">Reviewer</text>
-  <text class="s" x="646" y="283">compares diff and criteria</text>
-  <rect class="box out" x="930" y="230" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="260">Pull request</text>
-  <text class="s" x="946" y="283">carries the review effort</text>
+  <rect class="box logic" x="30" y="350" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="380">Worker</text>
+  <text class="s" x="46" y="403">builds the change</text>
+  <rect class="box logic" x="330" y="350" width="240" height="70" rx="10"/>
+  <text class="t" x="346" y="380">Checks</text>
+  <text class="s" x="346" y="403">spec's commands, tester</text>
+  <rect class="box logic" x="630" y="350" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="380">Reviewer</text>
+  <text class="s" x="646" y="403">compares diff and criteria</text>
+  <rect class="box out" x="930" y="350" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="380">Pull request</text>
+  <text class="s" x="946" y="403">carries the review effort</text>
 
   <!-- Main path -->
   <path class="a" d="M270 105H330" marker-end="url(#ar)"/>
   <path class="a" d="M570 105H630" marker-end="url(#ar)"/>
-  <path class="a" d="M750 140V190H150V230" marker-end="url(#ar)"/>
-  <text class="s mid" x="450" y="181">approved</text>
-  <path class="a" d="M270 265H330" marker-end="url(#ar)"/>
-  <path class="a" d="M570 265H630" marker-end="url(#ar)"/>
-  <path class="a" d="M870 265H930" marker-end="url(#ar)"/>
+  <path class="a" d="M750 140V180H150V220" marker-end="url(#ar)"/>
+  <text class="s mid" x="450" y="171">approved</text>
+  <path class="a" d="M90 290V350" marker-end="url(#ar)"/>
+  <text class="s" x="100" y="338">pass or none</text>
+  <path class="a" d="M270 385H330" marker-end="url(#ar)"/>
+  <path class="a" d="M570 385H630" marker-end="url(#ar)"/>
+  <path class="a" d="M870 385H930" marker-end="url(#ar)"/>
 
   <!-- Loops back -->
   <path class="a" d="M750 70V40H450V70" marker-end="url(#ar)"/>
   <text class="s mid" x="600" y="31">asks for changes</text>
-  <path class="a" d="M750 300V345H150V300" marker-end="url(#ar)"/>
-  <path class="a" d="M450 300V345"/>
-  <text class="s mid" x="300" y="336">rejected</text>
+  <path class="a" d="M750 420V465H150V420" marker-end="url(#ar)"/>
+  <path class="a" d="M450 420V465"/>
+  <text class="s mid" x="300" y="456">rejected</text>
 
   <!-- Review -->
-  <rect class="box logic" x="930" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="946" y="460">PR Agent</text>
-  <text class="s" x="946" y="483">reviews each push</text>
-  <rect class="box logic" x="630" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="460">Reviewer</text>
-  <text class="s" x="646" y="483">classifies each finding</text>
-  <rect class="box client" x="30" y="430" width="240" height="70" rx="10"/>
-  <text class="t" x="46" y="460">Ready for Approval</text>
-  <text class="s" x="46" y="483">the user merges the PR</text>
-  <path class="a" d="M1050 300V430" marker-end="url(#ar)"/>
-  <path class="a" d="M930 465H870" marker-end="url(#ar)"/>
-  <path class="a" d="M630 465H270" marker-end="url(#ar)"/>
-  <text class="s mid" x="450" y="457">nothing left to fix</text>
-  <rect class="box out" x="630" y="540" width="240" height="70" rx="10"/>
-  <text class="t" x="646" y="570">New ticket</text>
-  <text class="s" x="646" y="593">the run goes on</text>
-  <path class="a" d="M750 500V540" marker-end="url(#ar)"/>
-  <text class="s" x="762" y="525">architecture or older bug</text>
+  <rect class="box logic" x="930" y="550" width="240" height="70" rx="10"/>
+  <text class="t" x="946" y="580">PR Agent</text>
+  <text class="s" x="946" y="603">reviews each push</text>
+  <rect class="box logic" x="630" y="550" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="580">Reviewer</text>
+  <text class="s" x="646" y="603">classifies each finding</text>
+  <rect class="box client" x="30" y="550" width="240" height="70" rx="10"/>
+  <text class="t" x="46" y="580">Ready for Approval</text>
+  <text class="s" x="46" y="603">the user merges the PR</text>
+  <path class="a" d="M1050 420V550" marker-end="url(#ar)"/>
+  <path class="a" d="M930 585H870" marker-end="url(#ar)"/>
+  <path class="a" d="M630 585H270" marker-end="url(#ar)"/>
+  <text class="s mid" x="450" y="577">nothing left to fix</text>
+  <rect class="box out" x="630" y="660" width="240" height="70" rx="10"/>
+  <text class="t" x="646" y="690">New ticket</text>
+  <text class="s" x="646" y="713">the run goes on</text>
+  <path class="a" d="M750 620V660" marker-end="url(#ar)"/>
+  <text class="s" x="762" y="645">architecture or older bug</text>
   <!-- Each pushed fix gets another review -->
-  <path class="a" d="M870 285H900V410H980V430" marker-end="url(#ar)"/>
-  <text class="s" x="908" y="380">fix pushed</text>
-  <path class="a" d="M750 430V385H90V300" marker-end="url(#ar)"/>
-  <text class="s mid" x="420" y="376">right or unconfirmed: same limit</text>
-  <path class="a" d="M690 430V408H600V122H570" marker-end="url(#ar)"/>
+  <path class="a" d="M870 405H900V530H980V550" marker-end="url(#ar)"/>
+  <text class="s" x="908" y="500">fix pushed</text>
+  <path class="a" d="M750 550V505H90V420" marker-end="url(#ar)"/>
+  <text class="s mid" x="420" y="496">right or unconfirmed: same limit</text>
+  <path class="a" d="M690 550V528H600V122H570" marker-end="url(#ar)"/>
   <text class="s" x="610" y="166">changes the spec</text>
 
-  <text class="s" x="30" y="638">Page on 127.0.0.1:8001 from the ticket to the end. A blocked worker asks there</text>
-  <text class="s" x="30" y="661">One limit of 5 iterations per run. Each finding is answered on the PR</text>
+  <text class="s" x="30" y="758">Page on 127.0.0.1:8001 from the ticket to the end. The later pauses are answered there</text>
+  <text class="s" x="30" y="781">One limit of 5 iterations per run. Each finding is answered on the PR</text>
 
   <!-- Legend -->
-  <rect class="in" x="850" y="648" width="12" height="12" rx="3"/>
-  <text class="s" x="869" y="659">Input</text>
-  <rect class="client" x="930" y="648" width="12" height="12" rx="3"/>
-  <text class="s" x="949" y="659">Person</text>
-  <rect class="logic" x="1018" y="648" width="12" height="12" rx="3"/>
-  <text class="s" x="1037" y="659">Logic</text>
-  <rect class="out" x="1096" y="648" width="12" height="12" rx="3"/>
-  <text class="s" x="1115" y="659">Output</text>
+  <rect class="in" x="850" y="768" width="12" height="12" rx="3"/>
+  <text class="s" x="869" y="779">Input</text>
+  <rect class="client" x="930" y="768" width="12" height="12" rx="3"/>
+  <text class="s" x="949" y="779">Person</text>
+  <rect class="logic" x="1018" y="768" width="12" height="12" rx="3"/>
+  <text class="s" x="1037" y="779">Logic</text>
+  <rect class="out" x="1096" y="768" width="12" height="12" rx="3"/>
+  <text class="s" x="1115" y="779">Output</text>
 </svg>

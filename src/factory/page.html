@@ -173,6 +173,10 @@
         border-radius: 10px;
         margin: 0 0 10px;
       }
+      .happened {
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+      }
       #pause {
         border: 2px solid var(--fg);
         padding: 18px 20px;
@@ -484,7 +488,7 @@
 
         panel.append(
           element("h3", "What happened"),
-          element("div", pause.happened),
+          element("div", pause.happened, "happened"),
           element("h3", "What changes"),
           element("div", pause.changes),
         );

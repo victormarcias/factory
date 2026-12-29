@@ -19,3 +19,5 @@ command_timeout_minutes = 15
 analyst = "opus"
 worker = "sonnet"
 reviewer = "opus"
+# The cheapest one: it only finds the tests and runs them
+tester = "haiku"

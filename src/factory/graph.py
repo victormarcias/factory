@@ -1,8 +1,10 @@
-"""The flow: analyst, user approval, worker, checks, reviewer and delivery."""
+"""The flow: analyst, user approval, tests, worker, checks, reviewer, delivery."""
 
 import sys
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -27,9 +29,11 @@ from factory.models import (
     State,
     Verdicts,
 )
+from factory.record import Record
 from factory.review import pr_agent_workflows, wait_for_review
 from factory.roles import Roles
 from factory.settings import Settings
+from factory.tester import Tested, run_tester
 
 # Only the fields of State that a node changes
 type Update = dict[str, object]
@@ -181,6 +185,14 @@ class Factory:
     def run_branch(self, state: State) -> RunBranch:
         return RunBranch(Repo(Path(state.repo)), state.base, state.branch)
 
+    @contextmanager
+    def record(self, state: State) -> Generator[Record]:
+        """An empty record of commands, outside the repo."""
+        timeout = self.settings.command_timeout_minutes * 60
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "record.json"
+            yield Record.create(path, state.test_scope, timeout)
+
     def note_on_pr(
         self, state: State, findings: list[Finding], commit: str = ""
     ) -> None:
@@ -306,9 +318,48 @@ class Factory:
             "limit": self.settings.max_iterations,
             "feedback": "",
             "note": "",
+            "tests": [],
+            "broken": "",
             "base": base,
             "branch": branch,
         }
+
+    def baseline(self, state: State) -> Update:
+        log("Tests: the repo before any change")
+        self.run_branch(state).verify()
+        tested, failure = Tested([], 0.0), ""
+        # A prototype without its folder has no tests yet
+        if state.test_scope.is_dir():
+            with self.record(state) as record:
+                tested = run_tester(self.roles, state, record)
+                failure = record.failure()
+        commands = [f"{t.command} (in {t.folder})" for t in tested.commands]
+        title = "Tests passed" if tested.commands else "No tests found"
+        self.add_step(
+            state,
+            "Checks",
+            "Tests already failing" if failure else title,
+            sections(commands="\n".join(commands), reason=failure),
+        )
+        if failure:
+            self.journal.fact(state.ticket, "stopped", step="tests", reason=failure)
+        return {
+            "tests": [t.model_dump() for t in tested.commands],
+            "broken": failure,
+            "cost_usd": tested.cost_usd,
+        }
+
+    def ask_tests(self, state: State) -> Update:
+        answer = interrupt(
+            {
+                "waiting_for": "tests",
+                "actions": ["fix", "abandon"],
+                "repo": Path(state.repo).name,
+                "branch": state.branch,
+                "reason": state.broken,
+            }
+        )
+        return {"decision": answer["action"]}
 
     def next_iteration(self, state: State) -> Update:
         """Every step back to an earlier stage goes through here."""
@@ -381,24 +432,28 @@ class Factory:
         }
 
     def check(self, state: State) -> Update:
-        log("Checks: tests and linter")
+        log("Checks: commands, tests and linter")
         branch = self.run_branch(state)
         unreported = [f.id for f in state.pending_findings if f.unchecked]
         # Every finding was checked and none of them needs a change
         nothing_to_fix = bool(state.findings) and not state.pending_findings
+        cost = 0.0
+
+        def verify() -> str:
+            nonlocal cost
+            with self.record(state) as record:
+                # First, so they keep their order. The tester gets their results.
+                record.run_until_failure(state.folder, state.current_spec.commands)
+                cost = run_tester(self.roles, state, record).cost_usd
+                return record.failure()
+
         if unreported:
             failure = f"Report in `reproductions` these findings: {unreported}"
         else:
-            failure = run_checks(
-                branch,
-                state.folder,
-                state.current_spec.commands,
-                self.settings.command_timeout_minutes * 60,
-                may_be_unchanged=nothing_to_fix,
-            )
+            failure = run_checks(branch, verify, may_be_unchanged=nothing_to_fix)
         self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
         unchanged = not failure and nothing_to_fix and not branch.staged_files()
-        return {"feedback": failure, "unchanged": unchanged}
+        return {"feedback": failure, "unchanged": unchanged, "cost_usd": cost}
 
     def reviewer(self, state: State) -> Update:
         log("Reviewer: reading the change")
@@ -574,6 +629,9 @@ class Factory:
         automatic = state.revising and state.decision == "approve"
         return "worker" if automatic else "approve_spec"
 
+    def after_baseline(self, state: State) -> Literal["ask_tests", "worker"]:
+        return "ask_tests" if state.broken else "worker"
+
     def after_spec(
         self, state: State
     ) -> Literal["prepare", "worker", "analyst", "abandon"]:
@@ -643,6 +701,8 @@ class Factory:
         graph.add_node("analyst", self.analyst)
         graph.add_node("approve_spec", self.approve_spec)
         graph.add_node("prepare", self.prepare)
+        graph.add_node("baseline", self.baseline)
+        graph.add_node("ask_tests", self.ask_tests)
         graph.add_node("next_iteration", self.next_iteration)
         graph.add_node("worker", self.worker)
         graph.add_node("ask_user", self.ask_user)
@@ -660,7 +720,9 @@ class Factory:
         graph.add_edge(START, "analyst")
         graph.add_conditional_edges("analyst", self.after_analyst)
         graph.add_conditional_edges("approve_spec", self.after_spec)
-        graph.add_edge("prepare", "worker")
+        graph.add_edge("prepare", "baseline")
+        graph.add_conditional_edges("baseline", self.after_baseline)
+        graph.add_conditional_edges("ask_tests", self.after_user)
         graph.add_conditional_edges("next_iteration", self.after_next)
         graph.add_conditional_edges("worker", self.after_worker)
         graph.add_conditional_edges("ask_user", self.after_user)
