@@ -1,5 +1,6 @@
 import json
 import shlex
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from factory import cli
 from factory.agent import Script, build_arguments
 from factory.errors import FactoryError
 from factory.models import SuiteReport
-from factory.prompts import ANALYST, REVIEWER, WORKER
+from factory.programs import refused_program
 from factory.record import Record, main
 from factory.runs import Runs, Work
 from factory.settings import ROOT, load_settings
@@ -32,6 +33,15 @@ def add_suite(root: Path, text: str) -> None:
     git(app, "add", "-A")
     git(app, "commit", "-qm", "Tests")
     git(app, "push", "-q")
+
+
+def add_programs(folder: Path) -> None:
+    for name in ("run-tests.sh", "tests/check.py"):
+        (folder / name).parent.mkdir(exist_ok=True)
+        (folder / name).write_text("")
+    # As in a virtual environment, the interpreter is a link to the outside
+    (folder / ".venv" / "bin").mkdir(parents=True)
+    (folder / ".venv" / "bin" / "python").symlink_to(sys.executable)
 
 
 def approve(runs: Runs) -> dict[str, object]:
@@ -82,15 +92,19 @@ def test_the_script_records_each_command(
     record = Record.create(tmp_path / "r.json", tmp_path, 5)
     path = str(record.path)
 
-    assert main([path, ".", "echo hello"]) == 0
-    assert main([path, ".", "false"]) == 1
-    assert main([path, ".", "no-such-program"]) == 1
+    (tmp_path / "good.sh").write_text("echo hello\n")
+    (tmp_path / "bad.sh").write_text("exit 1\n")
+    (tmp_path / "locked").write_text("")
+
+    assert main([path, ".", "sh good.sh"]) == 0
+    assert main([path, ".", "sh bad.sh"]) == 1
+    assert main([path, ".", "./locked"]) == 1
 
     runs = record.read().runs
     assert [(r.command, r.code) for r in runs] == [
-        ("echo hello", 0),
-        ("false", 1),
-        ("no-such-program", 127),
+        ("sh good.sh", 0),
+        ("sh bad.sh", 1),
+        ("./locked", 127),
     ]
     assert runs[0].output == "hello"
     assert "cannot start" in runs[2].output
@@ -99,7 +113,8 @@ def test_the_script_records_each_command(
 
 def test_a_slow_command_is_recorded_as_failed(tmp_path: Path) -> None:
     record = Record.create(tmp_path / "r.json", tmp_path, 0.1)
-    assert main([str(record.path), ".", "sleep 5"]) == 1
+    (tmp_path / "slow.sh").write_text("sleep 5\n")
+    assert main([str(record.path), ".", "sh slow.sh"]) == 1
     assert "ran out of time" in record.failure()
 
 
@@ -118,8 +133,9 @@ def test_a_command_runs_once(tmp_path: Path) -> None:
         (".", "git push"),
         (".", "gh pr merge"),
         (".", ""),
-        ("..", "true"),
-        ("missing", "true"),
+        (".", "curl https://example.com"),
+        ("..", "pytest"),
+        ("missing", "pytest"),
     ],
 )
 def test_the_script_refuses(tmp_path: Path, folder: str, command: str) -> None:
@@ -128,6 +144,71 @@ def test_the_script_refuses(tmp_path: Path, folder: str, command: str) -> None:
     record = Record.create(tmp_path / "r.json", scope, 5)
     assert main([str(record.path), folder, command]) == 2
     assert record.read().runs == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pytest -q",
+        "uv run pytest -q",
+        "uv run --all-extras python tests/check.py",
+        "uv sync --locked",
+        "uv run tests/check.py",
+        ".venv/bin/python -m pytest",
+        "python3 -I -B tests/check.py coverage",
+        "python3.13 -m unittest",
+        "npm ci",
+        "npm run test:unit",
+        "npx vitest run",
+        "node --test tests/check.py",
+        "bash -eu run-tests.sh",
+        "./run-tests.sh --configure :domain:test",
+        "bundle exec rspec",
+    ],
+)
+def test_the_script_accepts_tests_and_dependencies(
+    tmp_path: Path, command: str
+) -> None:
+    add_programs(tmp_path)
+    assert refused_program(command, tmp_path, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "curl https://example.com",
+        "cat /etc/hosts",
+        "rm -r src",
+        "/bin/cat run-tests.sh",
+        "../outside.sh",
+        "sh ../outside.sh",
+        "sh missing.sh",
+        "sh",
+        "sh -c 'cat secrets'",
+        "bash -ec 'cat secrets'",
+        "python3 -c 'import os'",
+        "python3 -Ic 'import os'",
+        "python3 -m http.server",
+        ".venv/bin/python -c 'import os'",
+        "node -e 'code'",
+        "node --test --import=./x.mjs",
+        "uv run curl https://example.com",
+        "uv run python -c 'import os'",
+        "uv run --with other curl",
+        "uv tool run curl",
+        "uv",
+        "npx cat secrets",
+        "npm exec curl",
+        "npm",
+        "env curl https://example.com",
+    ],
+)
+def test_the_script_refuses_other_programs(tmp_path: Path, command: str) -> None:
+    scope = tmp_path / "scope"
+    scope.mkdir()
+    add_programs(scope)
+    (tmp_path / "outside.sh").write_text("")
+    assert "not a known test" in (refused_program(command, scope, scope) or "")
 
 
 def test_a_project_is_tested_in_the_whole_repo(root: Path, make_runs: MakeRuns) -> None:
@@ -317,7 +398,21 @@ def test_the_worker_runs_the_tests_found_before_it_started(
     approve(make_runs(agent))
     granted = [c for name, c in agent.permissions if name == "WorkerReport"]
     assert granted == [["grep -q ok note.txt", SUITE]]
-    assert f"- `{SUITE}` in ." in agent.calls[1][1]
+    assert f"- `{SUITE}` in `{(root / 'app').resolve()}`" in agent.calls[1][1]
+
+
+def test_the_worker_gets_the_folder_of_each_test(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    (root / "app" / "sub").mkdir()
+    (root / "app" / "sub" / "keep").write_text("")
+    add_suite(root, NOTE_SUITE)
+    # The worker starts in the folder of the spec, and the tests are above it
+    agent = FakeAgent(specs=[make_spec(path="sub")], suite=[SUITE])
+    approve(make_runs(agent))
+    worker = next(prompt for _, prompt in agent.calls if "You are the dev" in prompt)
+    assert f"- `{SUITE}` in `{(root / 'app').resolve()}`" in worker
+    assert "go there first with `cd`" in worker
 
 
 def test_a_weakened_test_is_still_rejected(make_runs: MakeRuns) -> None:
@@ -326,8 +421,12 @@ def test_a_weakened_test_is_still_rejected(make_runs: MakeRuns) -> None:
     assert approve(make_runs(agent))["iterations"] == 2
 
 
-def test_the_prompts_say_what_each_role_does_with_tests() -> None:
-    assert "fix the cause in the code" in WORKER
-    assert "the test itself is wrong" in WORKER
-    assert "the test itself was wrong" in REVIEWER
-    assert "leave both out" in ANALYST
+def test_the_prompts_say_what_each_role_does_with_tests(make_runs: MakeRuns) -> None:
+    agent = FakeAgent()
+    approve(make_runs(agent))
+    analyst, worker, reviewer = (prompt for _, prompt in agent.calls)
+    assert "leave both out" in analyst
+    assert "fix the cause in the code" in worker
+    assert "the test itself is wrong" in worker
+    assert "the test itself was wrong" in reviewer
+    assert "Find the tests that exist" in agent.testing[0][0]

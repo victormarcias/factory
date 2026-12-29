@@ -98,6 +98,7 @@ class Roles:
                 state.feedback,
                 state.pending_findings,
                 state.tests,
+                state.repo_folder,
                 state.broken,
             ),
             WorkerReport,

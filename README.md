@@ -87,9 +87,11 @@ attachment, and deletes the local copy once attached. A log that stays in
 The tester is the agent that runs the tests of the repo, with the cheapest
 model. It edits no file, and its only command is a script of the factory that
 records each command, its exit code and its output. The script runs one program
-without a shell, with the time limit of `command_timeout_minutes`, and refuses
-`git`, `gh` and shell characters. The code decides from that record whether the
-tests passed.
+without a shell, with the time limit of `command_timeout_minutes`. It accepts
+known test and dependency tools and the scripts of the repo, and refuses any
+other program, shell characters and code written in the command. The tools are
+listed in `programs.py`. The code decides from that record whether the tests
+passed.
 
 - In `project` mode it looks for tests in the whole repo, and in `prototype`
   mode in the folder of the prototype.
@@ -266,7 +268,8 @@ of each rejected iteration. The last line is the result. The progress goes to
   Git command that changes anything.
 - The commands of the spec and the tests run the code that the worker wrote,
   with the permissions of the user. The tester chooses the commands that it
-  gives to the script, and they run without asking the user.
+  gives to the script, and they run without asking the user. The script limits
+  the programs, but a script of the repo can do anything that the user can.
 
 ## Development
 

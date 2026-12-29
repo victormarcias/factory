@@ -88,8 +88,11 @@ está pendiente, y el próximo `/factory <ticket>` lo sube.
 El tester es el agente que corre los tests del repo, con el modelo más barato.
 No edita archivos, y su único comando es un script de la factory que anota cada
 comando, su exit code y su salida. El script corre un programa sin shell, con el
-tiempo límite de `command_timeout_minutes`, y rechaza `git`, `gh` y los
-caracteres de shell. El código decide con esa anotación si los tests pasaron.
+tiempo límite de `command_timeout_minutes`. Acepta herramientas conocidas de
+test y de dependencias y los scripts del repo, y rechaza cualquier otro
+programa, los caracteres de shell y el código escrito en el comando. Las
+herramientas están en `programs.py`. El código decide con esa anotación si los
+tests pasaron.
 
 - En modo `project` busca tests en todo el repo, y en modo `prototype` en la
   carpeta del prototipo.
@@ -271,7 +274,8 @@ lista de la API.
   tienen ningún otro comando de Git que cambie algo.
 - Los comandos de la spec y los tests corren el código que escribió el worker,
   con los permisos del usuario. El tester elige los comandos que le pasa al
-  script, y corren sin preguntarle al usuario.
+  script, y corren sin preguntarle al usuario. El script limita los programas,
+  pero un script del repo puede hacer todo lo que puede el usuario.
 
 ## Desarrollo
 

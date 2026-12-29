@@ -93,6 +93,8 @@ not change any file, and you run nothing but the script below.
   `{script} <folder> '<command>'`
   `<folder>` is relative to `{scope}`. `<command>` is one quoted argument with
   one program: no pipes, no `&&`, no variables, no `*`.
+- The script accepts test and dependency tools, and the scripts of the repo. It
+  refuses any other program and code written in the command.
 - The script records each result. A command that it already ran is not run
   again: it answers with the first result.
 - When the tests cannot start without their dependencies, install them with the
@@ -104,7 +106,8 @@ not change any file, and you run nothing but the script below.
 
 WORKER_TESTS = """\
 The repo has these tests. The factory runs them after you, and you can run them
-too:
+too. Each one runs only in its folder: go there first with `cd`, in a call of its
+own, and write the command exactly as it is here. Then go back to your folder.
 """
 
 WORKER_BROKEN = """\
@@ -257,9 +260,10 @@ def worker_prompt(
     feedback: str,
     findings: list[Finding],
     tests: list[RepoCommand],
+    repo: Path,
     broken: str,
 ) -> str:
-    listed = "\n".join(f"- `{c.command}` in {c.folder}" for c in tests)
+    listed = "\n".join(f"- `{c.command}` in `{repo / c.folder}`" for c in tests)
     marked = [
         finding_text(f, mark=" unconfirmed" if f.unchecked else "") for f in findings
     ]

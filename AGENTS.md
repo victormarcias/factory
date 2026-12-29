@@ -10,8 +10,8 @@ and reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   schema, model, folder, repo and commands. `prompts.py` has the texts.
 - `tester.py` calls the tester until each test that it found has run.
   `record.py` is the script that runs them and keeps their results, which the
-  code reads to decide. The tester runs before the worker starts and in every
-  check.
+  code reads to decide. `programs.py` lists the programs that it accepts. The
+  tester runs before the worker starts and in every check.
 - `dashboard.py` serves `page.html` on the loopback interface from `start` until
   the run ends, and takes the answers of the pauses. The page shows the spec
   pause without buttons: `resume` sends its answer to the process that serves

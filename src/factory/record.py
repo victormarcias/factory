@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from factory.checks import OUTPUT_LIMIT, describe, execute, invalid_command
+from factory.programs import refused_program
 
 # Exit code of a command that has no result yet
 UNFINISHED = -1
@@ -117,6 +118,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 2
     if not target.is_relative_to(scope) or not target.is_dir():
         print(f"Refused: {folder} is not a folder inside {scope}.")
+        return 2
+    if problem := refused_program(command, target, scope):
+        print(f"Refused: {problem}")
         return 2
     result = record.run(target, command)
     print(f"Exit code: {result.code}\n{result.output}")
