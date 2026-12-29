@@ -26,8 +26,9 @@ Turns a ticket into a reviewed pull request with three agents.
    changes or abandons it. A spec without them is approved on its own.
 3. The worker builds it on a `feature/<ticket>` branch. When something that only
    the user can solve stops it, the run pauses and asks.
-4. The checks run the commands of the spec and the commit hook. A failure goes
-   back to the worker without calling the reviewer.
+4. The checks run the commands of the spec, the ones that GitHub will run on the
+   pull request and the commit hook. A failure goes back to the worker without
+   calling the reviewer.
 5. The reviewer compares the diff with each criterion, and rejects weakened
    tests. It also chooses the effort of the PR Agent review.
 6. The change is committed, pushed and opened as a pull request. The factory
@@ -36,6 +37,16 @@ Turns a ticket into a reviewed pull request with three agents.
 7. Ready for Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
+
+## Checks of GitHub
+
+The factory runs the `run` steps of the workflows that start on `pull_request`,
+in order and each in its folder, before it opens the pull request. It reads the
+workflows from the base branch, so the change cannot edit its own checks. The
+tools that they use have to be installed.
+
+It leaves out what only GitHub can run: the `uses` steps, and the ones with a
+condition, variables, another shell or a `${{ }}` expression.
 
 ## Dashboard
 

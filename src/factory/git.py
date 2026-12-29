@@ -234,6 +234,16 @@ class RunBranch:
     def remote_base(self) -> str:
         return f"origin/{self.base}"
 
+    def base_workflows(self) -> dict[str, str]:
+        """The text of each workflow, as the base has it: the worker can't edit it."""
+        folder = ".github/workflows/"
+        listed = self.repo.git("ls-tree", "--name-only", "-z", self.remote_base, folder)
+        return {
+            name: self.repo.git("show", f"{self.remote_base}:{name}").output
+            for name in listed.output.split("\0")
+            if name.endswith((".yml", ".yaml"))
+        }
+
     def stage(self) -> None:
         self.verify()
         self.repo.git("add", "--all")
