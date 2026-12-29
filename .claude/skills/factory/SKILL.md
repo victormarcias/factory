@@ -73,9 +73,23 @@ is one comment on the ticket, in short lines:
 
 The user answers these pauses on the page: a blocked worker and a failed step,
 also when the analyst fails. When a `stopped` fact arrives, show its reason in
-the chat with the URL of the page. The factory decides on the findings of the
-review. One that changes the spec sends it back to the analyst: with a new
-`spec_written` fact, follow "The spec" again.
+the chat with the URL of the page.
+
+## Reviews
+
+The factory attends the review of the pull request, and the one of each fix it
+pushes, until nothing is left to fix or the iterations run out. It classifies
+the findings, answers them in their threads and resolves the fixed ones. One
+that changes the spec sends it back to the analyst: with a new `spec_written`
+fact, follow "The spec" again.
+
+Each `new_ticket` fact is a finding that the pull request does not fix. Create
+its ticket right away, without asking, while the run goes on:
+
+- No parent, and related to the ticket of the run.
+- A title that names the problem.
+- A description with the `finding`, its `kind`, the `reason` and the `pr_url`,
+  starting with 🤖.
 
 ## The result
 
@@ -102,8 +116,8 @@ multiple-choice question, offering only what `actions` lists:
 `resume <ticket> continue --note "<answer>"`, or `abandon`.
 
 A run keeps its ticket: no other ticket is opened for its stops, decisions or
-pull request. Only the user answers the questions of a spec or a blocked worker,
-and only the user abandons.
+pull request. Only a `new_ticket` fact opens one. Only the user answers the
+questions of a spec or a blocked worker, and only the user abandons.
 Comments on the ticket start with 🤖.
 
 ## Saving the log

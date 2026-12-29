@@ -18,7 +18,15 @@ from factory.checks import draft_blocker, invalid_command, run_checks
 from factory.errors import FactoryError
 from factory.git import Repo, RunBranch
 from factory.journal import Journal, Section, Stage, sections
-from factory.models import Finding, Review, Spec, State
+from factory.models import (
+    TICKET_KINDS,
+    WORKER_KINDS,
+    Finding,
+    Review,
+    Spec,
+    State,
+    Verdicts,
+)
 from factory.review import pr_agent_workflows, wait_for_review
 from factory.roles import Roles
 from factory.settings import Settings
@@ -28,12 +36,8 @@ type Update = dict[str, object]
 type Graph = CompiledStateGraph[State]
 
 ANSWER_ATTEMPTS = 2
-# A finding goes to the worker from this score on
-FIX_SCORE = 5
 # Characters of a diff that the history keeps
 HISTORY_DIFF_LIMIT = 20_000
-# Why an accepted finding stays unfixed once the run is at its limit
-NO_ITERATIONS = "The run has no iterations left to finish the fix."
 
 
 def log(text: str) -> None:
@@ -94,24 +98,69 @@ def spec_sections(spec: Spec, repo: str) -> list[Section]:
 
 
 def findings_text(findings: list[Finding]) -> str:
-    marks = {None: "", True: "[fix] ", False: "[leave] "}
     return "\n\n".join(
-        f"{f.id}. {marks[f.accepted]}"
-        + ("" if f.score is None else f"(score {f.score}/10) ")
+        f"{f.id}. "
+        + (f"[{f.kind}] " if f.kind else "")
+        + ("(repeated) " if f.repeated else "")
         + f.text
         + (f"\nWhy: {f.reason}" if f.reason else "")
         for f in findings
     )
 
 
-def finding_note(finding: Finding) -> str:
-    why = ", its fix changes the spec" if finding.changes_spec else ""
-    note = (
-        f"🤖 Review finding not fixed{why} (score {finding.score}/10)."
-        f"\n\n**Why:** {finding.reason}"
-    )
+def finding_note(finding: Finding, commit: str = "") -> str:
+    """The answer to a finding. `commit` is the one that fixes it, if any."""
+    why = f"\n\n**Why:** {finding.reason}"
+    if finding.reproduced is False:
+        note = (
+            f"🤖 Review finding not reproduced.\n\n**What was tried:** {finding.tried}"
+        )
+    elif finding.kind in TICKET_KINDS:
+        note = f"🤖 Review finding not fixed here: it goes to a new ticket.{why}"
+    elif finding.kind not in WORKER_KINDS:
+        note = f"🤖 Review finding discarded.{why}"
+    elif commit:
+        note = f"🤖 Fixed in {commit}."
+    else:
+        left = "unchecked" if finding.unchecked else "unfixed"
+        note = f"🤖 Review finding left {left}: the run has no iterations left."
     # The thread of an inline comment already shows the finding
     return note if finding.comment_id else f"{note}\n\n---\n\n{finding.text}"
+
+
+def pending_text(findings: list[Finding]) -> str:
+    return "\n\n".join(f.text for f in findings)
+
+
+def classified(
+    findings: list[Finding], left: list[Finding], answer: Verdicts
+) -> list[Finding] | None:
+    """None unless there is one valid verdict for each finding."""
+    verdicts = {v.id: v for v in answer.verdicts}
+    if sorted(v.id for v in answer.verdicts) != [f.id for f in findings]:
+        return None
+    if any(
+        v.repeats is not None and not 1 <= v.repeats <= len(left)
+        for v in verdicts.values()
+    ):
+        return None
+    result: list[Finding] = []
+    for finding in findings:
+        verdict = verdicts[finding.id]
+        if verdict.repeats is None:
+            update = {"kind": verdict.kind, "reason": verdict.reason}
+        else:
+            # It stays without a fix for the same reason as the first time
+            earlier = left[verdict.repeats - 1]
+            update = {
+                "kind": earlier.kind,
+                "reason": earlier.reason,
+                "reproduced": earlier.reproduced,
+                "tried": earlier.tried,
+                "repeated": True,
+            }
+        result.append(finding.model_copy(update=update))
+    return result
 
 
 @dataclass(frozen=True)
@@ -132,10 +181,13 @@ class Factory:
     def run_branch(self, state: State) -> RunBranch:
         return RunBranch(Repo(Path(state.repo)), state.base, state.branch)
 
-    def note_on_pr(self, state: State, findings: list[Finding]) -> None:
+    def note_on_pr(
+        self, state: State, findings: list[Finding], commit: str = ""
+    ) -> None:
         """Answers each finding once, even when the step is repeated.
 
         An inline finding is answered in its thread, any other in a comment.
+        With `commit`, the threads of the fixed findings are resolved too.
         """
         if not findings:
             return
@@ -146,13 +198,26 @@ class Factory:
             for c in repo.issue_comments(number) + repo.review_comments(number)
         }
         for finding in findings:
-            body = finding_note(finding)
+            body = finding_note(finding, commit)
             if (finding.comment_id, body.strip()) in posted:
                 continue
             if finding.comment_id:
                 repo.reply(number, finding.comment_id, body)
             else:
                 repo.comment(state.pr_url, body)
+        fixed = [
+            f.comment_id
+            for f in findings
+            if commit and f.comment_id and f.for_worker and f.reproduced is not False
+        ]
+        if not fixed:
+            return
+        threads = repo.review_threads(number)
+        for comment_id in fixed:
+            if not (thread := threads.get(comment_id)):
+                raise FactoryError(f"The comment {comment_id} has no thread.")
+            if not thread["isResolved"]:
+                repo.resolve(thread["id"])
 
     def add_step(
         self,
@@ -175,7 +240,7 @@ class Factory:
         note, cost = state.note, 0.0
         if state.revising and not note:
             note = prompts.revision_note(
-                [f.text for f in state.findings if f.accepted and f.changes_spec]
+                [f.text for f in state.pending_findings if f.kind == "changes_spec"]
             )
         problems: list[str] = []
         for _ in range(ANSWER_ATTEMPTS):
@@ -260,9 +325,16 @@ class Factory:
         files, diff = branch.changes(state.tree or "HEAD", tree)
         if len(diff) > HISTORY_DIFF_LIMIT:
             diff = f"{diff[:HISTORY_DIFF_LIMIT]}\n[The diff is cut]"
-        accepted = "\n\n".join(state.accepted_findings)
-        why = state.feedback or accepted or "First build of the spec."
+        pending = pending_text(state.pending_findings)
+        why = state.feedback or pending or "First build of the spec."
         blocked = answer.value.blocked.strip()
+        reports = {r.id: r for r in answer.value.reproductions}
+        findings = [
+            f.model_copy(update={"reproduced": r.reproduced, "tried": r.tried})
+            if f.for_worker and f.unchecked and (r := reports.get(f.id))
+            else f
+            for f in state.findings
+        ]
         title = "Review findings fixed" if state.pr_url else "Change written"
         self.add_step(
             state,
@@ -281,6 +353,7 @@ class Factory:
         return {
             "revising": False,
             "tree": tree,
+            "findings": [f.model_dump() for f in findings],
             "blocked": blocked,
             "cost_usd": answer.cost_usd,
         }
@@ -309,14 +382,23 @@ class Factory:
 
     def check(self, state: State) -> Update:
         log("Checks: tests and linter")
-        failure = run_checks(
-            self.run_branch(state),
-            state.folder,
-            state.current_spec.commands,
-            self.settings.command_timeout_minutes * 60,
-        )
+        branch = self.run_branch(state)
+        unreported = [f.id for f in state.pending_findings if f.unchecked]
+        # Every finding was checked and none of them needs a change
+        nothing_to_fix = bool(state.findings) and not state.pending_findings
+        if unreported:
+            failure = f"Report in `reproductions` these findings: {unreported}"
+        else:
+            failure = run_checks(
+                branch,
+                state.folder,
+                state.current_spec.commands,
+                self.settings.command_timeout_minutes * 60,
+                may_be_unchanged=nothing_to_fix,
+            )
         self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
-        return {"feedback": failure}
+        unchanged = not failure and nothing_to_fix and not branch.staged_files()
+        return {"feedback": failure, "unchanged": unchanged}
 
     def reviewer(self, state: State) -> Update:
         log("Reviewer: reading the change")
@@ -340,14 +422,7 @@ class Factory:
         branch = self.run_branch(state)
         url, blocker = state.pr_url, ""
         if url:
-            self.note_on_pr(
-                state,
-                [
-                    f.model_copy(update={"reason": NO_ITERATIONS})
-                    for f in state.findings
-                    if f.accepted
-                ],
-            )
+            self.note_on_pr(state, [f for f in state.findings if f.for_worker])
             branch.abandon(f"factory {state.ticket}", state.head)
         else:
             url, blocker = self.open_draft(state, branch)
@@ -417,41 +492,51 @@ class Factory:
         self.add_step(state, "Reviewer", "Review received", detail, state.pr_url)
         return {"findings": [f.model_dump() for f in findings]}
 
-    def score(self, state: State) -> Update:
-        log("Reviewer: scoring the review")
+    def classify(self, state: State) -> Update:
+        log("Reviewer: classifying the review")
         ids = [f.id for f in state.findings]
+        diff = self.run_branch(state).staged_diff()
         note, cost = "", 0.0
         for _ in range(ANSWER_ATTEMPTS):
-            answer = self.roles.reviewer_scores(state, note)
+            answer = self.roles.reviewer_verdicts(state, diff, note)
             cost += answer.cost_usd
-            scores = {s.id: s for s in answer.value.scores}
-            if sorted(s.id for s in answer.value.scores) == ids:
-                findings = [
-                    f.model_copy(
-                        update={
-                            "score": (found := scores[f.id]).score,
-                            "changes_spec": found.changes_spec,
-                            "reason": found.reason,
-                            "accepted": found.score >= FIX_SCORE,
-                        }
-                    )
-                    for f in state.findings
-                ]
+            findings = classified(state.findings, state.left, answer.value)
+            if findings is not None:
                 detail = sections(findings=findings_text(findings))
-                self.add_step(state, "Reviewer", "Review scored", detail, state.pr_url)
+                title = "Review classified"
+                self.add_step(state, "Reviewer", title, detail, state.pr_url)
                 return {
                     "findings": [f.model_dump() for f in findings],
                     "cost_usd": cost,
                 }
-            note = f"Score exactly these findings, each one once: {ids}"
-        raise FactoryError("The reviewer did not score every finding.")
+            note = (
+                f"Classify exactly these findings, each one once: {ids}. "
+                "`repeats` is the number of an earlier finding, or empty."
+            )
+        raise FactoryError("The reviewer did not classify every finding.")
 
     def apply_review(self, state: State) -> Update:
-        self.note_on_pr(state, [f for f in state.findings if not f.accepted])
-        if state.iteration >= state.limit and state.accepted_findings:
-            return {"feedback": "\n\n".join(state.accepted_findings)}
-        revising = any(f.accepted and f.changes_spec for f in state.findings)
-        return {"revising": revising, "note": ""}
+        """Answers the findings that the worker does not get."""
+        others = [f for f in state.findings if not f.for_worker]
+        self.note_on_pr(state, others)
+        new = [f for f in others if not f.repeated]
+        # Last, so that a repeated step does not ask for a ticket twice
+        for finding in new:
+            if finding.kind in TICKET_KINDS:
+                self.journal.fact(
+                    state.ticket,
+                    "new_ticket",
+                    finding=finding.text,
+                    kind=finding.kind,
+                    reason=finding.reason,
+                    pr_url=state.pr_url,
+                )
+        left = [f.model_dump() for f in [*state.left, *new]]
+        pending = state.pending_findings
+        if state.iteration >= state.limit and pending:
+            return {"left": left, "feedback": pending_text(pending)}
+        revising = any(f.kind == "changes_spec" for f in pending)
+        return {"left": left, "revising": revising, "note": ""}
 
     def push_fix(self, state: State) -> Update:
         log("Delivery: pushing the fix")
@@ -460,6 +545,13 @@ class Factory:
         branch.push()
         self.add_step(state, "Reviewer", "Fix pushed", url=state.pr_url)
         return {"head": branch.head()}
+
+    def answer_fixes(self, state: State) -> Update:
+        """Answers what the worker got, once its fix is pushed."""
+        worked = [f for f in state.findings if f.for_worker]
+        self.note_on_pr(state, worked, state.head)
+        not_reproduced = [f for f in worked if f.reproduced is False]
+        return {"left": [f.model_dump() for f in [*state.left, *not_reproduced]]}
 
     def finish(self, state: State) -> Update:
         self.run_branch(state).leave()
@@ -502,8 +594,10 @@ class Factory:
 
     def after_check(
         self, state: State
-    ) -> Literal["reviewer", "next_iteration", "unresolved"]:
-        return self.step_back(state) if state.feedback else "reviewer"
+    ) -> Literal["reviewer", "answer_fixes", "next_iteration", "unresolved"]:
+        if state.feedback:
+            return self.step_back(state)
+        return "answer_fixes" if state.unchanged else "reviewer"
 
     def after_reviewer(
         self, state: State
@@ -515,13 +609,17 @@ class Factory:
     def after_deliver(self, state: State) -> Literal["await_review", "finish"]:
         return "await_review" if state.head else "finish"
 
-    def after_review(self, state: State) -> Literal["score", "finish"]:
-        return "score" if state.findings else "finish"
+    def after_review(self, state: State) -> Literal["classify", "finish"]:
+        return "classify" if state.findings else "finish"
 
     def after_apply(
         self, state: State
     ) -> Literal["next_iteration", "unresolved", "finish"]:
-        return self.step_back(state) if state.accepted_findings else "finish"
+        return self.step_back(state) if state.pending_findings else "finish"
+
+    def after_answers(self, state: State) -> Literal["await_review", "finish"]:
+        # Only a pushed fix gets another review
+        return "finish" if state.unchanged else "await_review"
 
     def after_next(self, state: State) -> Literal["analyst", "worker"]:
         return "analyst" if state.revising else "worker"
@@ -553,9 +651,10 @@ class Factory:
         graph.add_node("unresolved", self.unresolved)
         graph.add_node("deliver", self.deliver)
         graph.add_node("await_review", self.await_review)
-        graph.add_node("score", self.score)
+        graph.add_node("classify", self.classify)
         graph.add_node("apply_review", self.apply_review)
         graph.add_node("push_fix", self.push_fix)
+        graph.add_node("answer_fixes", self.answer_fixes)
         graph.add_node("finish", self.finish)
         graph.add_node("abandon", self.abandon)
         graph.add_edge(START, "analyst")
@@ -569,9 +668,10 @@ class Factory:
         graph.add_conditional_edges("reviewer", self.after_reviewer)
         graph.add_conditional_edges("deliver", self.after_deliver)
         graph.add_conditional_edges("await_review", self.after_review)
-        graph.add_edge("score", "apply_review")
+        graph.add_edge("classify", "apply_review")
         graph.add_conditional_edges("apply_review", self.after_apply)
-        graph.add_edge("push_fix", "finish")
+        graph.add_edge("push_fix", "answer_fixes")
+        graph.add_conditional_edges("answer_fixes", self.after_answers)
         graph.add_edge("unresolved", END)
         graph.add_edge("finish", END)
         graph.add_edge("abandon", END)

@@ -50,12 +50,22 @@ class Spec(Strict):
     )
 
 
+class Reproduction(Strict):
+    id: int = Field(description="Number of the finding")
+    reproduced: bool = Field(description="The test failed, so the finding is right")
+    tried: str = Field(min_length=1, description="What the test did, in English")
+
+
 class WorkerReport(Strict):
     summary: str
     blocked: str = Field(
         default="",
         description="What stops the work and only the user can solve. "
         "Empty when nothing does",
+    )
+    reproductions: list[Reproduction] = Field(
+        default_factory=list[Reproduction],
+        description="One entry for each finding marked unconfirmed",
     )
 
 
@@ -80,20 +90,35 @@ class Review(Strict):
     )
 
 
-class Score(Strict):
+type Kind = Literal[
+    "correct",
+    "changes_spec",
+    "architecture",
+    "preexisting",
+    "style",
+    "false",
+    "unconfirmed",
+]
+# The kinds that the worker gets, and the ones that go to a new ticket
+WORKER_KINDS: frozenset[Kind] = frozenset({"correct", "changes_spec", "unconfirmed"})
+TICKET_KINDS: frozenset[Kind] = frozenset({"architecture", "preexisting"})
+
+
+class Verdict(Strict):
     id: int = Field(description="Number of the finding")
-    score: int = Field(ge=1, le=10, description="Severity of the finding")
-    changes_spec: bool = Field(
-        description="Fixing the finding changes the approved spec"
-    )
+    kind: Kind = Field(description="Class of the finding")
     reason: str = Field(
         min_length=1,
-        description="Why it gets that score, in English, in three sentences at most",
+        description="Why it is of that class, in English, in three sentences at most",
+    )
+    repeats: int | None = Field(
+        default=None,
+        description="Number of the earlier finding that this one repeats, if any",
     )
 
 
-class Scores(Strict):
-    scores: list[Score] = Field(description="One score per finding")
+class Verdicts(Strict):
+    verdicts: list[Verdict] = Field(description="One verdict per finding")
 
 
 class Finding(Strict):
@@ -103,12 +128,28 @@ class Finding(Strict):
     text: str
     # The inline comment that holds it. Empty for one of the main review.
     comment_id: int | None = None
-    # Empty until the reviewer scores it
-    score: int | None = None
-    changes_spec: bool = False
+    # Empty until the reviewer classifies it
+    kind: Kind | None = None
     reason: str = ""
-    # Whether the worker fixes it. Empty until it has a score.
-    accepted: bool | None = None
+    # An earlier review already left it without a fix
+    repeated: bool = False
+    # What the worker found out about an unconfirmed one. Empty until it reports.
+    reproduced: bool | None = None
+    tried: str = ""
+
+    @property
+    def for_worker(self) -> bool:
+        """The worker gets it in this review, to fix it or to check it."""
+        return not self.repeated and self.kind in WORKER_KINDS
+
+    @property
+    def pending(self) -> bool:
+        """The worker still has to fix it or check it."""
+        return self.for_worker and self.reproduced is not False
+
+    @property
+    def unchecked(self) -> bool:
+        return self.kind == "unconfirmed" and self.reproduced is None
 
 
 class State(Strict):
@@ -143,6 +184,10 @@ class State(Strict):
     # Last commit pushed to a pull request that gets a review
     head: str = ""
     findings: list[Finding] = Field(default_factory=list[Finding])
+    # Findings of every review that stay without a fix, with why
+    left: list[Finding] = Field(default_factory=list[Finding])
+    # The last iteration passed without any change to push
+    unchanged: bool = False
     # API list price of every agent call, added up
     cost_usd: Annotated[float, operator.add] = 0.0
 
@@ -158,5 +203,5 @@ class State(Strict):
         return (Path(self.repo) / self.current_spec.path).resolve()
 
     @property
-    def accepted_findings(self) -> list[str]:
-        return [f.text for f in self.findings if f.accepted]
+    def pending_findings(self) -> list[Finding]:
+        return [f for f in self.findings if f.pending]

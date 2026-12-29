@@ -31,7 +31,8 @@ Turns a ticket into a reviewed pull request with three agents.
 5. The reviewer compares the diff with each criterion, and rejects weakened
    tests. It also chooses the effort of the PR Agent review.
 6. The change is committed, pushed and opened as a pull request. The factory
-   waits for its review and fixes the findings.
+   waits for its review, attends each finding and waits for the review of each
+   fix, until nothing is left to fix.
 7. Ready for Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
@@ -82,11 +83,12 @@ attachment, and deletes the local copy once attached. A log that stays in
 
 An iteration is one pass of the flow: worker, checks, reviewer and, with a pull
 request open, its review. A run has 5 at most, from start to end. Failed checks,
-a rejection of the reviewer and review findings to fix each start the next one.
-A blocked worker that goes on and a retried step stay in the same iteration.
+a rejection of the reviewer and review findings to fix or check each start the
+next one. A blocked worker that goes on and a retried step stay in the same
+iteration.
 
-With no iteration left, the run ends as `unresolved`, with the reason. It asks
-nothing, and the repo returns to the base branch.
+With something pending and no iteration left, the run ends as `unresolved`,
+with the reason. It asks nothing, and the repo returns to the base branch.
 
 - Without a pull request, the work is committed, pushed and opened as a draft
   that says what is missing. Work that the commit hook rejects, or that has
@@ -94,8 +96,8 @@ nothing, and the repo returns to the base branch.
   change.
 - With a pull request, the unfinished fix goes to a Git stash, and the pull
   request stays as it was.
-- With review findings to fix, each one is noted on the pull request as not
-  fixed.
+- With review findings to fix or check, each one is answered on the pull request
+  as left unfixed or unchecked.
 
 ## Review
 
@@ -110,23 +112,49 @@ Agent in `config.reasoning_effort`, as
 effort is `low`. [Review models](docs/review-models.md) compares the models that
 can write the review.
 
-The reviewer scores each finding of the review from 1 to 10:
+The reviewer classifies each finding of the review and says why, by the spec,
+the code and the rules of the user and of the repo:
 
-| Finding                 | What happens              |
-| ----------------------- | ------------------------- |
-| 5 or more               | The worker fixes it       |
-| Less than 5             | Noted on the pull request |
-| 5 or more, changes spec | Goes back to the analyst  |
+| Finding                        | What happens                     |
+| ------------------------------ | -------------------------------- |
+| Right                          | The worker fixes it              |
+| Right, but changes the spec    | Goes back to the analyst         |
+| Right, but asks a new decision | Goes to a new ticket             |
+| Right, but older than the PR   | Goes to a new ticket             |
+| Style that no rule asks for    | Discarded                        |
+| False                          | Discarded                        |
+| Cannot be told by reading      | The worker tries to reproduce it |
 
-- The note on the pull request says why the finding was not fixed. A finding on
-  a line is answered in its own thread, and any other in a new comment.
+A new decision is one of architecture. To reproduce a finding, the worker
+writes a test, and fixes it if the test fails.
+
 - A finding that changes the spec starts an iteration at the analyst, who
   updates the spec for the same pull request. The run pauses for the user only
   when the new spec has open questions or new commands.
+- A test that reproduces a finding stays with its fix. One that passes is
+  deleted. When no finding is reproduced and nothing else has to be fixed, the
+  run ends without a new commit.
 - A fix passes the checks and the reviewer, and is pushed to the same pull
-  request. Its iterations count towards the limit of the run.
-- The run ends after the fix, without waiting for another review.
+  request. The run waits for the review of the new commit and attends it like
+  the first one.
+- The run ends as `delivered` when the last review leaves nothing to fix or
+  check.
+- A finding for a ticket is a `new_ticket` fact, and the run goes on. `/factory`
+  creates the ticket, related to the one of the run.
+- From the second review on, a finding that repeats one left without a fix gets
+  the same answer.
 - Abandoning leaves the pull request open and stashes the unfinished fix.
+
+Each finding is answered in its own thread. One without a thread, from the main
+review, is answered in a new comment that quotes it.
+
+| Finding            | Answer                          | Thread   |
+| ------------------ | ------------------------------- | -------- |
+| Fixed              | The commit that fixes it        | Resolved |
+| Discarded          | Why                             | Open     |
+| For a ticket       | Why it is not fixed here        | Open     |
+| Not reproduced     | What was tried                  | Open     |
+| No iterations left | That it is unfixed or unchecked | Open     |
 
 ## Modes
 
@@ -187,8 +215,9 @@ uv run factory log DEV-12 --file DEV-12-factory-log.json
 ```
 
 `stdout` has one JSON line for each fact of the run, as it happens: spec
-written, spec approved, stop, decision, pull request and the reason of each
-rejected iteration. The last line is the result. The progress goes to `stderr`.
+written, spec approved, stop, decision, pull request, new ticket and the reason
+of each rejected iteration. The last line is the result. The progress goes to
+`stderr`.
 
 `list_price_usd` is what the agent calls would cost at the API list price.
 

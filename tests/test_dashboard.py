@@ -21,8 +21,8 @@ from conftest import (
     git,
     guide,
     make_review,
-    make_scores,
     make_spec,
+    make_verdicts,
     set_reviews,
 )
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -158,7 +158,7 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     agent = FakeAgent(
         texts=["bad", "half", "ok 1", "ok 2"],
         reviews=[make_review(), make_review()],
-        scores=[make_scores(5)],
+        verdicts=[make_verdicts("correct")],
         blocks=["", "No permission"],
     )
     runs, facts = collect(make_runs(agent))

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from factory import prompts
 from factory.agent import Agent, Answer
-from factory.models import Review, Scores, Spec, State, WorkerReport
+from factory.models import Review, Spec, State, Verdicts, WorkerReport
 from factory.settings import Settings, find_repo
 
 
@@ -49,16 +49,18 @@ class Roles:
             repo=home,
         )
 
-    def reviewer_scores(self, state: State, note: str) -> Answer[Scores]:
+    def reviewer_verdicts(self, state: State, diff: str, note: str) -> Answer[Verdicts]:
         repo, folder = Path(state.repo), state.folder
         return self.agent(
-            prompts.scores_prompt(
+            prompts.verdicts_prompt(
                 state.current_spec,
                 self.rules(repo, folder),
-                [f.text for f in state.findings],
+                diff,
+                state.findings,
+                state.left,
                 note,
             ),
-            Scores,
+            Verdicts,
             model=self.settings.models.reviewer,
             folder=folder,
             repo=repo,
@@ -72,7 +74,7 @@ class Roles:
                 spec,
                 self.rules(repo, folder),
                 state.feedback,
-                state.accepted_findings,
+                state.pending_findings,
             ),
             WorkerReport,
             model=self.settings.models.worker,
