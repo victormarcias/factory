@@ -12,6 +12,9 @@ from uuid import uuid4
 
 type Stage = Literal["Spec", "Worker", "Checks", "Reviewer", "Ready for Approval"]
 
+# Goes up when the content of a log changes its shape
+LOG_VERSION = 1
+
 STAGES: dict[str, Stage] = {
     # The run exists, and no node has started
     "__start__": "Spec",
@@ -86,6 +89,10 @@ class Journal:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS runs (ticket TEXT PRIMARY KEY, id TEXT)"
             )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS logs "
+                "(ticket TEXT, run TEXT, PRIMARY KEY (ticket, run))"
+            )
             yield connection
 
     def add(
@@ -147,3 +154,25 @@ class Journal:
                 ).fetchone(),
             )
         return row[0] if row else ""
+
+    def keep_log(self, ticket: str, state: Mapping[str, object]) -> None:
+        """Writes the log of the current run next to the history, only once.
+
+        A log that is still there belongs to an earlier run: it is renamed.
+        """
+        run = (ticket, self.run_id(ticket))
+        with self.database() as database:
+            query = "SELECT 1 FROM logs WHERE ticket = ? AND run = ?"
+            if database.execute(query, run).fetchone():
+                return
+            path = self.path.parent / f"{ticket}-factory-log.json"
+            if path.exists():
+                number = 2
+                while (
+                    kept := path.with_name(f"{ticket}-{number}-factory-log.json")
+                ).exists():
+                    number += 1
+                path.rename(kept)
+            log = {**state, "version": LOG_VERSION}
+            path.write_text(json.dumps(log, ensure_ascii=False))
+            database.execute("INSERT INTO logs (ticket, run) VALUES (?, ?)", run)

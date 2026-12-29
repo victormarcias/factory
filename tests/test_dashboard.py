@@ -33,14 +33,13 @@ from factory.dashboard import (
     PAGE,
     PORT,
     Board,
-    first_sentence,
-    pr_link,
     serve_run,
 )
 from factory.errors import FactoryError
 from factory.journal import Journal
 from factory.models import Spec
 from factory.runs import Runs, Work
+from factory.view import first_sentence, pr_link
 
 type MakeRuns = Callable[..., Runs]
 type State = dict[str, Any]

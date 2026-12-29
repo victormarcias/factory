@@ -16,6 +16,7 @@ from factory.graph import Factory, Graph, spec_sections
 from factory.journal import Journal, sections, stage_of
 from factory.models import State
 from factory.settings import find_repo
+from factory.view import page_state
 
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the iterations of one call can use
@@ -100,16 +101,38 @@ class Runs:
             request=request,
             requested_repo=repo,
         )
-        # A new run has an empty history and its own id
+        # The previous run may have been cut before its log was written
+        if self.journal.steps(first.ticket):
+            outcome = snapshot.values.get("outcome", "")
+            reason = snapshot.values["feedback"] if outcome == "unresolved" else ""
+            self.keep_log(ticket, outcome or "stopped", reason)
+        # A new run has its own state, an empty history and its own id. The old
+        # state goes first: it never stands next to the history of another run.
+        self.checkpointer.delete_thread(first.ticket)
         self.journal.begin(first.ticket)
         detail = sections(ticket=request)
         self.journal.add(first.ticket, "Spec", "Ticket received", detail)
+        return lambda: self.advance(ticket, first)
 
-        def work() -> None:
-            self.checkpointer.delete_thread(first.ticket)
-            self.advance(ticket, first)
+    def view(
+        self, ticket: str, status: str, reason: str = "", pause: object = None
+    ) -> dict[str, object]:
+        """What the page of the run shows."""
+        snapshot = self.snapshot(ticket)
+        return page_state(
+            self.journal,
+            ticket.upper(),
+            self.factory.settings.ticket_url,
+            snapshot.values,
+            snapshot.next,
+            status,
+            reason,
+            pause,
+        )
 
-        return work
+    def keep_log(self, ticket: str, status: str, reason: str = "") -> None:
+        state = self.view(ticket, status, reason)
+        self.journal.keep_log(ticket.upper(), state)
 
     def answer(self, ticket: str, action: str, note: str = "") -> Work:
         """Checks the answer against the pause of the run, without changing it."""
