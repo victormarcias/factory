@@ -37,6 +37,19 @@ def test_approved_change_becomes_a_pull_request(
     assert "--base=main --head=feature/dev-1 --title=🤖 Add the note" in log
 
 
+def test_a_file_removed_by_the_worker_is_not_in_the_commit(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    runs = make_runs(FakeAgent(removes=["README.md"]))
+    start(runs)
+
+    assert runs.resume("DEV-1", "approve")["status"] == "delivered"
+
+    remote = root / "app.git"
+    files = git(remote, "ls-tree", "-r", "--name-only", "feature/dev-1")
+    assert files.splitlines() == ["note.txt"]
+
+
 def test_failed_command_goes_back_to_the_worker_without_the_reviewer(
     make_runs: MakeRuns,
 ) -> None:

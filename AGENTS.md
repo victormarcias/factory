@@ -18,10 +18,11 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   before a new start deletes its steps. The `factory` skill attaches it to the
   ticket, deletes the local copy once attached and uploads the pending ones.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
-  the only one that calls Git and GitHub.
+  the only one that calls Git and GitHub, apart from the `git rm` of the worker.
 - `graph.py` writes the effort of the review in the pull request, and
   `.github/workflows/pr_agent.yml` looks for that exact text.
-- The agents never get Git, network tools or commands outside the spec. A
+- The agents never get network tools. The worker runs the commands of the spec
+  and `git rm`, the only Git command of an agent that changes something. A
   change to their permissions needs the user's approval.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.

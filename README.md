@@ -183,8 +183,10 @@ rejected iteration. The last line is the result. The progress goes to `stderr`.
   the approval of its spec counts as working.
 - The branch starts from the remote copy of the checked-out branch, which has
   to be `develop` in a repo that has one. The pull request goes to it.
-- The agents edit only inside the repo and cannot use Git. The commands of the
-  spec run the code that the worker wrote, with the permissions of the user.
+- The agents edit only inside the repo. The worker can delete its tracked files
+  and folders with `git rm`, and the agents have no other Git command that
+  changes anything. The commands of the spec run the code that the worker
+  wrote, with the permissions of the user.
 
 ## Development
 
