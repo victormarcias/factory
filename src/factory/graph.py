@@ -54,6 +54,8 @@ def spec_problems(spec: Spec, repo: Path, prototypes: Path) -> list[str]:
     if spec.mode == "prototype":
         if folder.parent != prototypes.resolve():
             problems.append(f"The path must be a folder inside {prototypes}.")
+        if not spec.commands:
+            problems.append("A prototype needs a command that proves it works.")
     elif not folder.is_relative_to(repo.resolve()) or not folder.is_dir():
         problems.append(f"{spec.path} is not a folder of the repo.")
     return problems

@@ -210,6 +210,14 @@ def test_invalid_spec_is_rewritten_once(make_runs: MakeRuns) -> None:
         start(make_runs(FakeAgent(specs=[bad, bad])))
 
 
+def test_a_prototype_needs_a_command(make_runs: MakeRuns) -> None:
+    path = "prototypes/note"
+    empty = make_spec(mode="prototype", path=path, commands=[])
+    agent = FakeAgent(specs=[empty, make_spec(mode="prototype", path=path)])
+    make_runs(agent).start("dev-1", "Add a note", None)
+    assert "needs a command that proves it works" in agent.calls[1][1]
+
+
 def test_uncommitted_changes_stop_the_run_before_any_agent(
     root: Path, make_runs: MakeRuns
 ) -> None:

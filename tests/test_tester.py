@@ -164,6 +164,15 @@ def test_the_script_refuses(tmp_path: Path, folder: str, command: str) -> None:
         "bash -eu run-tests.sh",
         "./run-tests.sh --configure :domain:test",
         "bundle exec rspec",
+        "uv run --with=pytest-cov --locked pytest",
+        "uv pip install -r requirements.txt",
+        "coverage run --branch -m pytest",
+        "python -m coverage run tests/check.py",
+        "python -m venv .venv",
+        "cargo test --all",
+        "go test ./...",
+        "make test",
+        "tox",
     ],
 )
 def test_the_script_accepts_tests_and_dependencies(
@@ -184,17 +193,31 @@ def test_the_script_accepts_tests_and_dependencies(
         "sh ../outside.sh",
         "sh missing.sh",
         "sh",
-        "sh -c 'cat secrets'",
-        "bash -ec 'cat secrets'",
-        "python3 -c 'import os'",
-        "python3 -Ic 'import os'",
+        # The code is the name of a real script, so only the option refuses it
+        "sh -c run-tests.sh",
+        "bash -ec run-tests.sh",
+        "python3 -c tests/check.py",
+        "python3 -Ic tests/check.py",
         "python3 -m http.server",
-        ".venv/bin/python -c 'import os'",
-        "node -e 'code'",
+        ".venv/bin/python -c tests/check.py",
+        "node -e tests/check.py",
         "node --test --import=./x.mjs",
+        "node --test ../outside.sh",
         "uv run curl https://example.com",
-        "uv run python -c 'import os'",
-        "uv run --with other curl",
+        "uv run python -c tests/check.py",
+        "uv run --with pytest curl https://example.com",
+        "uv run --with pytest python -c tests/check.py",
+        "npx --package pytest curl https://example.com",
+        "npx --call=curl pytest",
+        "coverage run -m http.server",
+        "python -m coverage run ../outside.sh",
+        "python -m hatch run python -c tests/check.py",
+        "tox exec -- curl https://example.com",
+        "cargo run",
+        "go run ./tool",
+        "bun run curl",
+        "make --eval=all",
+        "make SHELL=/bin/cat test",
         "uv tool run curl",
         "uv",
         "npx cat secrets",
@@ -208,7 +231,7 @@ def test_the_script_refuses_other_programs(tmp_path: Path, command: str) -> None
     scope.mkdir()
     add_programs(scope)
     (tmp_path / "outside.sh").write_text("")
-    assert "not a known test" in (refused_program(command, scope, scope) or "")
+    assert "not a known use" in (refused_program(command, scope, scope) or "")
 
 
 def test_a_project_is_tested_in_the_whole_repo(root: Path, make_runs: MakeRuns) -> None:

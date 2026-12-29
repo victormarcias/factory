@@ -18,10 +18,9 @@ build and a reviewer can check. Read the repo first. You only read.
 - Mode `project` changes the current repo.
 - `commands` holds only what this ticket needs of its own, such as a build.
   The factory finds and runs the tests of the repo, and its commit hook runs
-  the linter: leave both out. The list may be empty.
+  the linter: leave both out. In this mode the list may be empty.
 - Mode `prototype` creates something new and small in its own folder. Its path
-  is `{prototypes_dir}/<name>`. One or two commands that prove it works are
-  enough.
+  is `{prototypes_dir}/<name>`. It needs one or two commands that prove it works.
 - Commands run in order from `path`, without a shell: one program each, no
   pipes, no `&&`, no variables. If dependencies must be installed, that is the
   first command. Never deploy, publish or touch anything outside the repo.
