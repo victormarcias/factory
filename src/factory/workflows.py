@@ -19,11 +19,14 @@ class Step:
     script: str
     # Relative to the root of the repo
     folder: str
+    # GitHub turns it on only for the steps that ask for bash by name
+    pipefail: bool = False
 
     @property
     def arguments(self) -> list[str]:
         """The shell and the variable that GitHub gives to a step."""
-        return ["env", "CI=true", "bash", "-e", "-o", "pipefail", "-c", self.script]
+        options = ["-e", "-o", "pipefail"] if self.pipefail else ["-e"]
+        return ["env", "CI=true", "bash", *options, "-c", self.script]
 
 
 def table(value: object) -> Table:
@@ -46,20 +49,28 @@ def pull_request_steps(name: str, text: str) -> list[Step]:
         return []
     if "env" in workflow:
         return []
-    return [s for job in table(workflow.get("jobs")).values() for s in steps(job)]
+    default = run_defaults(workflow)
+    jobs = table(workflow.get("jobs")).values()
+    return [step for job in jobs for step in steps(job, default)]
 
 
-def steps(job: object) -> Iterator[Step]:
+def run_defaults(scope: Table) -> Table:
+    return table(table(scope.get("defaults")).get("run"))
+
+
+def steps(job: object, workflow_default: Table) -> Iterator[Step]:
     data = table(job)
-    default = table(table(data.get("defaults")).get("run"))
+    default = workflow_default | run_defaults(data)
     if {"if", "env"} & data.keys():
         return
     for step in map(table, items(data.get("steps"))):
         settings = default | step
         needs = str([step, settings.get("working-directory")])
         # Another shell, a condition or its own variables ask for a real runner
-        if "run" not in step or {"if", "env", "shell"} & settings.keys():
+        if "run" not in step or {"if", "env"} & settings.keys():
+            continue
+        if settings.get("shell", "bash") != "bash":
             continue
         if not any(word in needs for word in GITHUB_ONLY):
             folder = str(settings.get("working-directory", "."))
-            yield Step(str(step["run"]).strip(), folder)
+            yield Step(str(step["run"]).strip(), folder, "shell" in settings)

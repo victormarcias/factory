@@ -5,6 +5,7 @@ import pytest
 from conftest import FakeAgent, git, make_spec
 
 from factory.errors import FactoryError
+from factory.process import run
 from factory.runs import Runs
 from factory.workflows import Step, pull_request_steps
 
@@ -98,6 +99,37 @@ jobs:
         Step("npm test", "web"),
         Step("./gradlew test", "android"),
     ]
+
+
+def test_the_closest_default_wins() -> None:
+    text = """\
+on: pull_request
+defaults: {run: {working-directory: web, shell: python}}
+jobs:
+  a:
+    steps:
+      - run: print(1)
+      - run: npm test
+        shell: bash
+  b:
+    defaults: {run: {working-directory: android, shell: bash}}
+    steps:
+      - run: ./gradlew test
+      - run: ./x.sh
+        working-directory: tools
+"""
+    assert pull_request_steps("a.yml", text) == [
+        Step("npm test", "web", pipefail=True),
+        Step("./gradlew test", "android", pipefail=True),
+        Step("./x.sh", "tools", pipefail=True),
+    ]
+
+
+@pytest.mark.parametrize(("shell", "code"), [("", 0), (", shell: bash", 1)])
+def test_a_broken_pipe_fails_only_with_bash_by_name(shell: str, code: int) -> None:
+    text = f'on: pull_request\njobs: {{a: {{steps: [{{run: "false | true"{shell}}}]}}}}'
+    [step] = pull_request_steps("a.yml", text)
+    assert run(step.arguments, Path.cwd()).code == code
 
 
 @pytest.mark.parametrize(
