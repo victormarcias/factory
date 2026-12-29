@@ -307,7 +307,7 @@ class RunBranch:
             raise FactoryError(f"{self.branch} is not a branch of the factory.")
         self.verify()
         refspec = f"refs/heads/{self.branch}:refs/heads/{self.branch}"
-        self.repo.git("push", "origin", refspec)
+        self.repo.git("push", "--set-upstream", "origin", refspec)
 
     def deliver(self, title: str, body: str, *, draft: bool = False) -> str:
         """Commits, pushes and opens the pull request."""
