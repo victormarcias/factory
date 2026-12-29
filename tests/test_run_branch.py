@@ -56,6 +56,16 @@ def test_no_action_touches_another_branch(
     assert not (root / "gh.log").exists()
 
 
+def test_the_branch_follows_its_remote_one_only_after_the_push(root: Path) -> None:
+    app = root / "app"
+    repo = Repo(app)
+    base, branch = repo.create_branch("DEV-1")
+    upstream = ["for-each-ref", "--format=%(upstream:short)", f"refs/heads/{branch}"]
+    assert git(app, *upstream) == ""
+    RunBranch(repo, base, branch).push()
+    assert git(app, *upstream) == f"origin/{branch}"
+
+
 def test_the_reviewer_never_reads_another_branch(
     root: Path, make_runs: Callable[..., Runs]
 ) -> None:
