@@ -1,0 +1,20 @@
+name: Tests
+
+# Runs the linter, the type checker and the tests on every push to develop and
+# on every pull request.
+on:
+  push:
+    branches: [develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: ./run-tests.sh
