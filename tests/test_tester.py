@@ -36,7 +36,7 @@ def add_suite(root: Path, text: str) -> None:
 
 
 def add_programs(folder: Path) -> None:
-    for name in ("run-tests.sh", "tests/check.py"):
+    for name in ("run-tests.sh", "check.py", "tests/check.py"):
         (folder / name).parent.mkdir(exist_ok=True)
         (folder / name).write_text("")
     # As in a virtual environment, the interpreter is a link to the outside
@@ -134,7 +134,7 @@ def test_a_command_runs_once(tmp_path: Path) -> None:
         (".", "git push"),
         (".", "gh pr merge"),
         (".", ""),
-        (".", "curl https://example.com"),
+        (".", "curl example.com"),
         ("..", "pytest"),
         ("missing", "pytest"),
     ],
@@ -154,7 +154,7 @@ def test_the_script_refuses(tmp_path: Path, folder: str, command: str) -> None:
         "uv run pytest -q",
         "uv run --all-extras python tests/check.py",
         "uv sync --locked",
-        "uv run tests/check.py",
+        "uv run check.py",
         ".venv/bin/python -m pytest",
         "python3 -I -B tests/check.py coverage",
         "python3.13 -m unittest",
@@ -174,6 +174,8 @@ def test_the_script_refuses(tmp_path: Path, folder: str, command: str) -> None:
         "go test ./...",
         "make test",
         "tox",
+        "pytest tests/../check.py --rootdir=. -k 'one and two'",
+        "mvn -q test",
     ],
 )
 def test_the_script_accepts_tests_and_dependencies(
@@ -186,12 +188,9 @@ def test_the_script_accepts_tests_and_dependencies(
 @pytest.mark.parametrize(
     "command",
     [
-        "curl https://example.com",
-        "cat /etc/hosts",
+        "curl example.com",
+        "cat run-tests.sh",
         "rm -r src",
-        "/bin/cat run-tests.sh",
-        "../outside.sh",
-        "sh ../outside.sh",
         "sh missing.sh",
         "sh",
         # The code is the name of a real script, so only the option refuses it
@@ -203,28 +202,34 @@ def test_the_script_accepts_tests_and_dependencies(
         ".venv/bin/python -c tests/check.py",
         "node -e tests/check.py",
         "node --test --import=./x.mjs",
-        "node --test ../outside.sh",
-        "uv run curl https://example.com",
+        "uv run curl example.com",
         "uv run python -c tests/check.py",
-        "uv run --with pytest curl https://example.com",
+        "uv run --with pytest curl example.com",
         "uv run --with pytest python -c tests/check.py",
-        "npx --package pytest curl https://example.com",
+        "npx --package pytest curl example.com",
         "npx --call=curl pytest",
         "coverage run -m http.server",
-        "python -m coverage run ../outside.sh",
+        "uv run missing.py",
         "python -m hatch run python -c tests/check.py",
-        "tox exec -- curl https://example.com",
+        "tox exec -- curl example.com",
         "cargo run",
         "go run ./tool",
         "bun run curl",
         "make --eval=all",
-        "make SHELL=/bin/cat test",
+        "make SHELL=cat test",
+        "go test -exec 'curl https' ./tool",
+        "cargo test --config runner",
+        "npm test --script-shell=curl",
+        "mvn exec:exec -Dexec.executable=curl",
+        "mvn org.codehaus.mojo:exec-maven-plugin:exec",
+        "ctest --build-and-test . build --test-command curl",
+        "tox run -x testenv.commands=curl",
         "uv tool run curl",
         "uv",
         "npx cat secrets",
         "npm exec curl",
         "npm",
-        "env curl https://example.com",
+        "env curl example.com",
     ],
 )
 def test_the_script_refuses_other_programs(tmp_path: Path, command: str) -> None:
@@ -233,6 +238,44 @@ def test_the_script_refuses_other_programs(tmp_path: Path, command: str) -> None
     add_programs(scope)
     (tmp_path / "outside.sh").write_text("")
     assert "not a known use" in (refused_program(command, scope, scope) or "")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "../outside.sh",
+        "/bin/cat run-tests.sh",
+        "sh ../outside.sh",
+        "sh tests/../../outside.sh",
+        "node --test ../outside.sh",
+        "uv run ../outside.py",
+        "python -m coverage run ../outside.py",
+        "bats ../outside.sh",
+        "pytest /etc/hosts",
+        "pytest -c/etc/hosts",
+        "pytest @/etc/hosts",
+        "pytest --rootdir=..",
+        "mocha --require /etc/hosts",
+        "gradle -I ../outside.sh test",
+        "npm test --prefix ../other",
+    ],
+)
+def test_the_script_refuses_paths_outside_the_scope(
+    tmp_path: Path, command: str
+) -> None:
+    scope = tmp_path / "scope"
+    scope.mkdir()
+    add_programs(scope)
+    for name in ("outside.sh", "outside.py"):
+        (tmp_path / name).write_text("")
+    assert "is outside" in (refused_program(command, scope, scope) or "")
+
+
+def test_a_path_is_relative_to_the_folder_of_the_command(tmp_path: Path) -> None:
+    add_programs(tmp_path)
+    folder = tmp_path / "tests"
+    assert refused_program("pytest ../check.py", folder, tmp_path) is None
+    assert "is outside" in (refused_program("pytest ../../x", folder, tmp_path) or "")
 
 
 def test_a_project_is_tested_in_the_whole_repo(root: Path, make_runs: MakeRuns) -> None:

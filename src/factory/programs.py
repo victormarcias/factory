@@ -2,7 +2,8 @@
 
 It takes known test and dependency tools, and scripts of the repo. A program
 that is not known is refused, and so is code written in the command itself. A
-tool that can start other programs is taken only with the uses listed here.
+tool that can start other programs is taken only with the uses listed here, and
+no argument may name a path outside the scope.
 """
 
 import os
@@ -45,6 +46,16 @@ USES: dict[str, tuple[str, ...]] = {
 }
 # They work without a first word too
 ALONE = frozenset({"tox", "nox", "yarn"})
+# What makes a tool of the lists above start a program written in the command
+STARTERS: dict[str, tuple[str, ...]] = {
+    "go": ("-exec", "-toolexec"),
+    "cargo": ("--config",),
+    "npm": ("--script-shell",),
+    "pnpm": ("--script-shell",),
+    "mvn": ("exec:", ":exec"),
+    "ctest": ("--test-command", "--build-"),
+    "tox": ("-x", "--override"),
+}
 # A tool that starts another program, and the word that comes before its name
 LAUNCHERS = {
     "uv": "run",
@@ -80,11 +91,24 @@ INTERPRETERS: dict[str, frozenset[str]] = {
 
 def refused_program(command: str, folder: Path, scope: Path) -> str | None:
     """Why the script does not run a command, or None when it does."""
-    if allowed(shlex.split(command), folder, scope):
+    words = shlex.split(command)
+    if outside := next((w for w in words if leaves(w, folder, scope)), None):
+        return f"`{outside}` is outside {scope}."
+    if allowed(words, folder, scope):
         return None
     return (
         f"`{command}` is not a known use of a test or dependency tool, nor a "
         "script of the repo. Write the options of a tool as `--name=value`."
+    )
+
+
+def leaves(word: str, folder: Path, scope: Path) -> bool:
+    """Whether a word has a path outside the scope, also as the value of an option."""
+    # The value of a short option may be next to its letter
+    pieces = re.split(r"[=:,;@\s]", re.sub(r"^-[A-Za-z](?=[./])", "", word))
+    paths = [p for p in pieces if p.startswith("/") or ".." in Path(p).parts]
+    return any(
+        not Path(os.path.normpath(folder / p)).is_relative_to(scope) for p in paths
     )
 
 
@@ -103,6 +127,8 @@ def allowed(words: Sequence[str], folder: Path, scope: Path) -> bool:
         return allowed_launch(LAUNCHERS[name], rest, folder, scope)
     if name == "coverage":
         return allowed_coverage(rest, folder, scope)
+    if any(s in word for word in rest for s in STARTERS.get(name, ())):
+        return False
     if name in USES:
         return starts_with(rest, USES[name]) or (name in ALONE and not rest)
     if name in TARGETS:
