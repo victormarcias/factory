@@ -1,5 +1,21 @@
 # <img src="favicon.png" alt="" width="32" height="32"> factory
 
+[![Tests][tests-badge]][tests-runs]
+[![PR Agent][review-badge]][review-runs]
+[![Version][version-badge]][releases]
+[![Last commit][commit-badge]][commits]
+
+[tests-badge]: https://github.com/victormarcias/factory/actions/workflows/tests.yml/badge.svg?branch=develop
+[tests-runs]: https://github.com/victormarcias/factory/actions/workflows/tests.yml
+[review-badge]: https://github.com/victormarcias/factory/actions/workflows/pr_agent.yml/badge.svg?event=pull_request
+[review-runs]: https://github.com/victormarcias/factory/actions/workflows/pr_agent.yml
+[version-badge]: https://img.shields.io/github/v/release/victormarcias/factory?label=version
+[releases]: https://github.com/victormarcias/factory/releases
+[commit-badge]: https://img.shields.io/github/last-commit/victormarcias/factory/develop?label=last%20commit
+[commits]: https://github.com/victormarcias/factory/commits/develop
+
+[Español](README.es.md)
+
 Turns a ticket into a reviewed pull request with three agents.
 
 ![Flow from the ticket to the reviewed pull request](docs/flow.svg)
