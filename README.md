@@ -66,6 +66,18 @@ stops the run before anything starts.
 
 The server takes answers only from its own page and from the command line.
 
+## Logs
+
+A run that ends as `delivered`, `unresolved` or `abandoned` leaves its log in
+`data/<ticket>-factory-log.json`: the state that the page shows, with a version
+number. A run that was cut without one gets it when the ticket starts again. A
+log that is still there from an earlier run is renamed to
+`<ticket>-<number>-factory-log.json`.
+
+`/factory` attaches the log to the ticket when the run ends, as a new
+attachment, and deletes the local copy once attached. A log that stays in
+`data/` is pending, and the next `/factory <ticket>` uploads it.
+
 ## Iteration limit
 
 An iteration is one pass of the flow: worker, checks, reviewer and, with a pull
