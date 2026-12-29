@@ -45,7 +45,9 @@ request. Lee los workflows de la rama base, así el cambio no puede editar sus
 propios checks. Las herramientas que usan tienen que estar instaladas.
 
 Deja afuera lo que solo puede correr GitHub: los pasos `uses`, y los que tienen
-una condición, variables, otro shell o una expresión `${{ }}`.
+una condición, variables, otro shell o una expresión `${{ }}`. También deja
+afuera los pasos con `continue-on-error` y los workflows que filtran sus pull
+requests.
 
 ## Dashboard
 

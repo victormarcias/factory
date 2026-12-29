@@ -139,6 +139,7 @@ def test_a_broken_pipe_fails_only_with_bash_by_name(shell: str, code: int) -> No
         "{run: ./x.sh, if: always()}",
         "{run: ./x.sh, env: {A: b}}",
         "{run: print(1), shell: python}",
+        "{run: ./x.sh, continue-on-error: true}",
         '{run: "echo ${{ secrets.KEY }}"}',
         '{run: "echo a=b >> $GITHUB_ENV"}',
     ],
@@ -154,10 +155,19 @@ def test_a_step_that_needs_github_is_left_out(step: str) -> None:
         "on: pull_request\nenv: {A: b}\njobs: {a: {steps: [{run: ./x.sh}]}}",
         "on: pull_request\njobs: {a: {env: {A: b}, steps: [{run: ./x.sh}]}}",
         "on: pull_request\njobs: {a: {if: always(), steps: [{run: ./x.sh}]}}",
+        "on: pull_request\njobs: {a: {continue-on-error: true, steps: [{run: x}]}}",
+        "on: {pull_request: {paths: [web/**]}}\njobs: {a: {steps: [{run: ./x.sh}]}}",
+        "on: {pull_request: {types: [closed]}}\njobs: {a: {steps: [{run: ./x.sh}]}}",
     ],
 )
-def test_variables_and_conditions_leave_out_their_whole_scope(text: str) -> None:
+def test_what_needs_github_leaves_out_its_whole_scope(text: str) -> None:
     assert pull_request_steps("a.yml", text) == []
+
+
+def test_a_step_that_must_pass_runs() -> None:
+    step = "{run: npm test, continue-on-error: false}"
+    text = f"on: pull_request\njobs: {{a: {{steps: [{step}]}}}}"
+    assert pull_request_steps("a.yml", text) == [Step("npm test", ".")]
 
 
 def test_a_broken_workflow_stops_the_step() -> None:

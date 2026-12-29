@@ -46,7 +46,9 @@ workflows from the base branch, so the change cannot edit its own checks. The
 tools that they use have to be installed.
 
 It leaves out what only GitHub can run: the `uses` steps, and the ones with a
-condition, variables, another shell or a `${{ }}` expression.
+condition, variables, another shell or a `${{ }}` expression. It also leaves out
+the steps with `continue-on-error` and the workflows that filter their pull
+requests.
 
 ## Dashboard
 

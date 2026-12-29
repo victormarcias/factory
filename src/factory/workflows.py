@@ -47,7 +47,8 @@ def pull_request_steps(name: str, text: str) -> list[Step]:
     events = workflow.get(True, workflow.get("on"))
     if "pull_request" not in (events, *table(events), *items(events)):
         return []
-    if "env" in workflow:
+    # Only GitHub knows if the pull request passes the filters of the event
+    if "env" in workflow or table(events).get("pull_request"):
         return []
     default = run_defaults(workflow)
     jobs = table(workflow.get("jobs")).values()
@@ -58,10 +59,14 @@ def run_defaults(scope: Table) -> Table:
     return table(table(scope.get("defaults")).get("run"))
 
 
+def may_fail(scope: Table) -> bool:
+    return scope.get("continue-on-error", False) is not False
+
+
 def steps(job: object, workflow_default: Table) -> Iterator[Step]:
     data = table(job)
     default = workflow_default | run_defaults(data)
-    if {"if", "env"} & data.keys():
+    if {"if", "env"} & data.keys() or may_fail(data):
         return
     for step in map(table, items(data.get("steps"))):
         settings = default | step
@@ -69,7 +74,7 @@ def steps(job: object, workflow_default: Table) -> Iterator[Step]:
         # Another shell, a condition or its own variables ask for a real runner
         if "run" not in step or {"if", "env"} & settings.keys():
             continue
-        if settings.get("shell", "bash") != "bash":
+        if settings.get("shell", "bash") != "bash" or may_fail(step):
             continue
         if not any(word in needs for word in GITHUB_ONLY):
             folder = str(settings.get("working-directory", "."))
