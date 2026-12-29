@@ -61,7 +61,7 @@
   <text class="s" x="46" y="283">builds the change</text>
   <rect class="box logic" x="330" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="346" y="260">Checks</text>
-  <text class="s" x="346" y="283">run the spec's commands</text>
+  <text class="s" x="346" y="283">spec's and GitHub's checks</text>
   <rect class="box logic" x="630" y="230" width="240" height="70" rx="10"/>
   <text class="t" x="646" y="260">Reviewer</text>
   <text class="s" x="646" y="283">compares diff and criteria</text>

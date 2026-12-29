@@ -17,6 +17,8 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   writes the log to `data/<ticket>-factory-log.json`, once, when the run ends or
   before a new start deletes its steps. The `factory` skill attaches it to the
   ticket, deletes the local copy once attached and uploads the pending ones.
+- `workflows.py` reads the steps that GitHub runs on a pull request, and
+  `checks.py` runs them after the commands of the spec.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub, apart from the `git rm` of the worker.
 - `graph.py` writes the effort of the review in the pull request, and

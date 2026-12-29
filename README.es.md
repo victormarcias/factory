@@ -26,8 +26,9 @@ Convierte un ticket en un pull request revisado, con tres agentes.
    cambios o la abandona. Una spec sin preguntas se aprueba sola.
 3. El worker la implementa en una rama `feature/<ticket>`. Cuando lo frena algo
    que solo el usuario puede resolver, la corrida se pausa y pregunta.
-4. Los checks corren los comandos de la spec y el hook de commit. Una falla
-   vuelve al worker sin llamar al reviewer.
+4. Los checks corren los comandos de la spec, los que GitHub va a correr en el
+   pull request y el hook de commit. Una falla vuelve al worker sin llamar al
+   reviewer.
 5. El reviewer compara el diff con cada criterio, y rechaza los tests
    debilitados. También elige el esfuerzo de la review de PR Agent.
 6. El cambio se commitea, se pushea y se abre como pull request. La factory
@@ -35,6 +36,18 @@ Convierte un ticket en un pull request revisado, con tres agentes.
 7. Ready for Approval: el usuario revisa el pull request y lo mergea.
 
 El trabajo abandonado va a un stash de Git.
+
+## Checks de GitHub
+
+La factory corre los pasos `run` de los workflows que arrancan con
+`pull_request`, en orden y cada uno en su carpeta, antes de abrir el pull
+request. Lee los workflows de la rama base, así el cambio no puede editar sus
+propios checks. Las herramientas que usan tienen que estar instaladas.
+
+Deja afuera lo que solo puede correr GitHub: los pasos `uses`, y los que tienen
+una condición, variables, otro shell o una expresión `${{ }}`. También deja
+afuera los pasos con `continue-on-error` y los workflows que filtran sus pull
+requests.
 
 ## Dashboard
 
