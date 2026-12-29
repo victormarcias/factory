@@ -128,8 +128,9 @@ def test_a_command_runs_once(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("folder", "command"),
     [
-        (".", "a | b"),
-        (".", "echo $HOME"),
+        # The tool is accepted, so only the shell characters refuse these
+        (".", "pytest | cat"),
+        (".", "pytest $HOME"),
         (".", "git push"),
         (".", "gh pr merge"),
         (".", ""),
@@ -309,8 +310,11 @@ def test_a_command_of_the_spec_and_the_repo_runs_once_in_a_check(
     root: Path, make_runs: MakeRuns
 ) -> None:
     add_suite(root, "echo run >> ../count\n")
-    agent = FakeAgent(specs=[make_spec(commands=[SUITE])], suite=[SUITE])
+    spec = make_spec(commands=[SUITE, "touch ../spec-ran"])
+    agent = FakeAgent(specs=[spec], suite=[SUITE])
     assert approve(make_runs(agent))["status"] == "delivered"
+    # The code ran the commands of the spec, not only the tester its suite
+    assert (root / "spec-ran").exists()
     # Once before the worker and once in the check
     assert (root / "count").read_text().split() == ["run", "run"]
 
