@@ -33,7 +33,10 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
   The worker runs any command inside the sandbox, whose network reaches only
   `allowed_domains`, and cannot write in `.git`. A change to their permissions
   needs the user's approval.
-- The checks run outside the sandbox, with the permissions of the user.
+- The agents and their commands get only the variables of the user listed in
+  `AGENT_VARIABLES`, in `sandbox.py`.
+- The checks run outside the sandbox, with the permissions and the environment
+  of the user.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.
 - The run state holds plain values, saved in `data/runs.sqlite` with the steps.

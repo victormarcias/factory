@@ -1,5 +1,6 @@
 import json
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import gettempdir
 from typing import Any
@@ -7,21 +8,22 @@ from typing import Any
 import pytest
 from conftest import make_review, make_spec
 
-from factory.agent import build_arguments, parse_answer
+from factory.agent import CliAgent, build_arguments, parse_answer
 from factory.checks import invalid_command, run_command
 from factory.errors import FactoryError
 from factory.git import Repo, RunBranch, secret_files
 from factory.graph import review_feedback
 from factory.models import WorkerReport
+from factory.process import Result
 from factory.prompts import rules
 from factory.sandbox import (
+    AGENT_VARIABLES,
     Sandbox,
     make_scratch,
     read_rules,
     require_sandbox,
     scratch_folder,
     secret_paths,
-    without_credentials,
 )
 from factory.settings import ROOT, load_settings
 
@@ -84,15 +86,61 @@ def test_the_worker_reads_no_secret() -> None:
     assert "Read(//gh/**)" in read_rules({"GH_CONFIG_DIR": "/gh"})
 
 
-def test_no_credential_reaches_an_agent_in_a_variable() -> None:
-    environment = {
-        "GH_TOKEN": "1",
-        "GITHUB_TOKEN": "2",
-        "HOMEBREW_GITHUB_API_TOKEN": "3",
-        "SSH_AUTH_SOCK": "4",
+@pytest.mark.parametrize("sandboxed", [False, True])
+def test_an_agent_gets_only_the_listed_variables(
+    sandboxed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = {
         "PATH": "/bin",
+        "HOME": "/home/test",
+        "CLAUDE_CODE_OAUTH_TOKEN": "session",
     }
-    assert without_credentials(environment) == {"PATH": "/bin"}
+    dropped = (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "HOMEBREW_GITHUB_API_TOKEN",
+        "SSH_AUTH_SOCK",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "NPM_TOKEN",
+        "DATABASE_URL",
+        "BLUE_TEAPOT",
+    )
+    for name, value in kept.items():
+        monkeypatch.setenv(name, value)
+    for name in dropped:
+        monkeypatch.setenv(name, "secret")
+    received: dict[str, str] = {}
+
+    def fake_run(
+        arguments: Sequence[str],
+        folder: Path,
+        *,
+        text: str,
+        timeout: float,
+        environment: Mapping[str, str],
+    ) -> Result:
+        received.update(environment)
+        answer = {"structured_output": {"summary": "Done"}}
+        return Result(0, json.dumps(answer), "")
+
+    monkeypatch.setattr("factory.agent.run", fake_run)
+    sandbox = Sandbox(tmp_path, tmp_path / "base" / "DEV-1", ())
+    CliAgent(timeout=1)(
+        "Work",
+        WorkerReport,
+        model="m",
+        folder=tmp_path,
+        repo=tmp_path,
+        sandbox=sandbox if sandboxed else None,
+    )
+
+    assert kept.items() <= received.items()
+    assert not set(dropped) & received.keys()
+    added = set(sandbox.environment()) if sandboxed else set[str]()
+    assert received.keys() <= AGENT_VARIABLES | added
+    assert added <= received.keys()
 
 
 def test_the_temporary_folder_of_a_run_is_private(tmp_path: Path) -> None:

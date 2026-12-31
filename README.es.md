@@ -72,9 +72,21 @@ sin uno.
   `config.example.toml` trae los registros de paquetes de npm y Python.
 - El analyst y el reviewer solo leen.
 
+Los agentes y los comandos del worker reciben estas variables del usuario, y
+ninguna otra del usuario les llega:
+
+- `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM` y `TZ`.
+- `TMPDIR`, `TMP` y `TEMP`.
+- `LANG`, `LANGUAGE`, `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MESSAGES`,
+  `LC_MONETARY`, `LC_NUMERIC` y `LC_TIME`.
+- `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` y `NODE_EXTRA_CA_CERTS`, para
+  la CLI del agente.
+
+El worker recibe además las variables de sus cachés.
+
 El sandbox cubre solo al worker. Los checks corren los comandos de la spec, los
-pasos de los workflows y el hook de commit fuera de él, con los permisos del
-usuario, y ejecutan el código que escribió el worker.
+pasos de los workflows y el hook de commit fuera de él, con los permisos y el
+entorno del usuario, y ejecutan el código que escribió el worker.
 
 ## Checks de GitHub
 

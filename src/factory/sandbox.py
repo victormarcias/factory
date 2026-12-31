@@ -24,6 +24,36 @@ SECRET_PATHS = (
     "~/.npmrc",
     "~/Library/Keychains",
 )
+# What an agent gets from the environment of the user
+AGENT_VARIABLES = frozenset(
+    {
+        # The basics of the system
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TERM",
+        "TZ",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+        # The language
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "LC_COLLATE",
+        "LC_CTYPE",
+        "LC_MESSAGES",
+        "LC_MONETARY",
+        "LC_NUMERIC",
+        "LC_TIME",
+        # The agent CLI: its folder, its session and its certificates
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "NODE_EXTRA_CA_CERTS",
+    }
+)
 # Programs that have to work for the sandbox of each system
 PROBES = {
     "Darwin": (("sandbox-exec", "-p", "(version 1)(allow default)", "true"),),
@@ -110,13 +140,10 @@ def read_rules(environment: Mapping[str, str] = os.environ) -> list[str]:
     return [f"Read({path})" for path in paths]
 
 
-def without_credentials(environment: Mapping[str, str]) -> dict[str, str]:
-    """The environment of an agent, with no way to the accounts of the user."""
-    dropped = {"SSH_AUTH_SOCK", "SSH_ASKPASS", "GIT_ASKPASS"}
+def agent_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    """The only variables that an agent and its commands get from the user."""
     return {
-        name: value
-        for name, value in environment.items()
-        if not (name in dropped or "GITHUB" in name or name.startswith("GH_"))
+        name: value for name, value in environment.items() if name in AGENT_VARIABLES
     }
 
 

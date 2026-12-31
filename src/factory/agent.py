@@ -1,6 +1,7 @@
 """Calls the coding agent CLI, one new session per call."""
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,9 +13,9 @@ from factory.errors import FactoryError
 from factory.process import clean_environment, run
 from factory.sandbox import (
     Sandbox,
+    agent_environment,
     make_scratch,
     read_rules,
-    without_credentials,
 )
 
 READ_TOOLS = ("Read", "Glob", "Grep")
@@ -57,7 +58,7 @@ class CliAgent:
         sandbox: Sandbox | None = None,
     ) -> Answer[T]:
         arguments = build_arguments(schema, model, repo, sandbox)
-        environment = without_credentials(clean_environment())
+        environment = agent_environment(os.environ)
         if sandbox:
             make_scratch(sandbox.scratch)
             environment |= sandbox.environment()

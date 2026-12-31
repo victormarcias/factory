@@ -70,9 +70,21 @@ operating system, and no command can leave it. A run does not start without one.
   `config.example.toml` has the package registries of npm and Python.
 - The analyst and the reviewer only read.
 
+The agents and the commands of the worker get these variables of the user, and
+no other one of the user reaches them:
+
+- `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM` and `TZ`.
+- `TMPDIR`, `TMP` and `TEMP`.
+- `LANG`, `LANGUAGE`, `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MESSAGES`,
+  `LC_MONETARY`, `LC_NUMERIC` and `LC_TIME`.
+- `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` and `NODE_EXTRA_CA_CERTS`, for
+  the agent CLI.
+
+The worker also gets the variables of its caches.
+
 The sandbox covers the worker only. The checks run the commands of the spec, the
 steps of the workflows and the commit hook outside of it, with the permissions
-of the user, and they run the code that the worker wrote.
+and the environment of the user, and they run the code that the worker wrote.
 
 ## Checks of GitHub
 
