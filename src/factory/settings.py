@@ -30,6 +30,12 @@ class Settings(BaseModel):
     max_iterations: int = Field(default=5, ge=1)
     agent_timeout_minutes: int = Field(default=30, ge=1)
     command_timeout_minutes: int = Field(default=15, ge=1)
+    # What the commands of the worker reach: the registries of npm and Python
+    allowed_domains: tuple[str, ...] = (
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+    )
     models: Models
 
 

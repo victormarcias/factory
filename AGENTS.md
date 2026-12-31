@@ -20,12 +20,15 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 - `workflows.py` reads the steps that GitHub runs on a pull request, and
   `checks.py` runs them after the commands of the spec.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
-  the only one that calls Git and GitHub, apart from the `git rm` of the worker.
+  the only one that calls Git and GitHub.
+- `sandbox.py` has the limits of the worker: what it writes, reads and connects
+  to. After changing it, run `./run-agent-tests.sh`, which tests them with the
+  real agent. No workflow runs it.
 - `graph.py` writes the effort of the review in the pull request, and
   `.github/workflows/pr_agent.yml` looks for that exact text.
-- The agents never get network tools. The worker runs the commands of the spec
-  and `git rm`, the only Git command of an agent that changes something. A
-  change to their permissions needs the user's approval.
+- The agents never get network tools. The worker runs any command inside the
+  sandbox, and cannot write in `.git`. A change to their permissions needs the
+  user's approval.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.
 - The run state holds plain values, saved in `data/runs.sqlite` with the steps.

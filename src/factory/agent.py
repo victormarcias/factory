@@ -1,28 +1,22 @@
 """Calls the coding agent CLI, one new session per call."""
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
 from factory.errors import FactoryError
 from factory.process import run
+from factory.sandbox import SECRETS, agent_environment, sandbox_settings
 
 READ_TOOLS = ("Read", "Glob", "Grep")
 WRITE_TOOLS = ("Edit", "Write")
-# The only Git command of an agent that changes something
-REMOVE_RULE = "Bash(git rm *)"
-DENIED = (
-    "Read(**/.env)",
-    "Read(**/.env.*)",
-    "Read(**/.cv-secret)",
-    "Edit(**/.git/**)",
-    "Bash(gh *)",
-)
 
 
 @dataclass(frozen=True)
@@ -40,9 +34,9 @@ class Agent(Protocol):
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        domains: Sequence[str] | None = None,
     ) -> Answer[T]:
-        """Without commands the agent only reads. With them it also edits."""
+        """Without domains the agent only reads. With them it edits and runs."""
         ...
 
 
@@ -58,11 +52,18 @@ class CliAgent:
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        domains: Sequence[str] | None = None,
     ) -> Answer[T]:
-        arguments = build_arguments(schema, model, repo, commands)
         try:
-            result = run(arguments, folder, text=prompt, timeout=self.timeout)
+            with TemporaryDirectory(prefix="factory-") as name:
+                scratch = Path(name).resolve()
+                result = run(
+                    build_arguments(schema, model, repo, scratch, domains),
+                    folder,
+                    text=prompt,
+                    timeout=self.timeout,
+                    environment=agent_environment(os.environ, scratch),
+                )
         except FileNotFoundError as error:
             raise FactoryError(f"Cannot start the agent: {error}") from error
         except subprocess.TimeoutExpired as error:
@@ -74,16 +75,20 @@ def build_arguments(
     schema: type[BaseModel],
     model: str,
     repo: Path,
-    commands: Sequence[str] | None,
+    scratch: Path,
+    domains: Sequence[str] | None,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
-    if commands is not None:
+    denied = [f"Read({path})" for path in SECRETS]
+    settings: dict[str, object] = {}
+    if domains is not None:
         tools += [*WRITE_TOOLS, "Bash"]
-        allowed += [*WRITE_TOOLS, REMOVE_RULE]
-        for command in commands:
-            allowed += [f"Bash({command})", f"Bash({command} *)"]
-    settings = {"permissions": {"allow": allowed, "deny": list(DENIED)}}
+        # A rule with two slashes is an absolute path
+        allowed += [f"Edit(/{repo}/**)", f"Edit(/{scratch}/**)"]
+        denied += [f"Edit(/{repo}/.git/**)"]
+        settings["sandbox"] = sandbox_settings(repo, scratch, domains)
+    settings["permissions"] = {"allow": allowed, "deny": denied}
     return [
         "claude",
         "--print",

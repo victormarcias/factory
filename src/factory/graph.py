@@ -314,7 +314,7 @@ class Factory:
             if not problems:
                 detail = spec_sections(spec, str(repo))
                 self.add_step(state, "Spec", "Spec written", detail)
-                # The commands are what the worker may run: new ones need the user
+                # The checks run the commands as the user: new ones need their ok
                 automatic = bool(
                     approved
                     and not state.note

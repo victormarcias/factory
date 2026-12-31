@@ -11,7 +11,7 @@ from factory.settings import Settings, find_repo
 
 @dataclass(frozen=True)
 class Roles:
-    """Only the worker gets commands, so the other calls just read."""
+    """Only the worker gets domains, so the other calls just read."""
 
     settings: Settings
     root: Path
@@ -81,7 +81,7 @@ class Roles:
             model=self.settings.models.worker,
             folder=folder,
             repo=repo,
-            commands=spec.commands,
+            domains=self.settings.allowed_domains,
         )
 
     def reviewer(self, state: State, diff: str) -> Answer[Review]:

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import make_review, make_spec
@@ -11,42 +12,52 @@ from factory.git import Repo, RunBranch, secret_files
 from factory.graph import review_feedback
 from factory.models import WorkerReport
 from factory.prompts import rules
+from factory.sandbox import agent_environment
 from factory.settings import ROOT, load_settings
 
 
-def settings_rules(arguments: list[str], kind: str) -> list[str]:
+def worker_options(domains: list[str] | None) -> tuple[list[str], dict[str, Any]]:
+    folders = Path("/repo"), Path("/scratch")
+    arguments = build_arguments(WorkerReport, "m", *folders, domains)
     found = next(a for a in arguments if a.startswith("--settings="))
-    return json.loads(found.removeprefix("--settings="))["permissions"][kind]
-
-
-def permissions(commands: list[str] | None) -> tuple[list[str], list[str]]:
-    arguments = build_arguments(WorkerReport, "m", Path("/repo"), commands)
-    allowed = settings_rules(arguments, "allow")
-    tools = next(a for a in arguments if a.startswith("--tools="))
-    return allowed, tools.removeprefix("--tools=").split(",")
+    return arguments, json.loads(found.removeprefix("--settings="))
 
 
 def test_readers_cannot_edit_or_run() -> None:
-    allowed, tools = permissions(None)
-    assert tools == ["Read", "Glob", "Grep"]
-    assert allowed == tools
+    arguments, settings = worker_options(None)
+    assert "--tools=Read,Glob,Grep" in arguments
+    assert settings["permissions"]["allow"] == ["Read", "Glob", "Grep"]
+    assert "sandbox" not in settings
 
 
-def test_the_worker_only_runs_git_rm_and_the_commands_of_the_spec() -> None:
-    allowed, _ = permissions(["uv run pytest"])
-    shell = [rule for rule in allowed if rule.startswith("Bash")]
-    assert shell == [
-        "Bash(git rm *)",
-        "Bash(uv run pytest)",
-        "Bash(uv run pytest *)",
-    ]
-
-
-def test_no_denied_rule_covers_git_rm_and_gh_stays_denied() -> None:
-    arguments = build_arguments(WorkerReport, "m", Path("/repo"), ["pytest"])
-    denied = settings_rules(arguments, "deny")
-    assert [rule for rule in denied if rule.startswith("Bash")] == ["Bash(gh *)"]
+def test_the_worker_runs_any_command_but_only_inside_the_sandbox() -> None:
+    arguments, settings = worker_options(["pypi.org"])
+    assert "--tools=Read,Glob,Grep,Edit,Write,Bash" in arguments
     assert "--permission-mode=dontAsk" in arguments
+    assert settings["sandbox"] == {
+        "enabled": True,
+        "autoAllowBashIfSandboxed": True,
+        "allowUnsandboxedCommands": False,
+        "failIfUnavailable": True,
+        "filesystem": {
+            "allowWrite": ["/repo", "/scratch"],
+            "denyWrite": ["/repo/.git"],
+        },
+        "network": {"allowedDomains": ["pypi.org"]},
+    }
+    allowed, denied = settings["permissions"]["allow"], settings["permissions"]["deny"]
+    assert allowed[3:] == ["Edit(//repo/**)", "Edit(//scratch/**)"]
+    assert {"Edit(//repo/.git/**)", "Read(//**/.env)", "Read(~/.ssh/**)"} <= {*denied}
+
+
+def test_an_agent_gets_only_the_listed_variables() -> None:
+    secrets = {"GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "BLUE_TEAPOT"}
+    user = {"PATH": "/bin", "HOME": "/home", **dict.fromkeys(secrets, "x")}
+    environment = agent_environment(user, Path("/scratch"))
+    assert environment["PATH"] == "/bin"
+    assert environment["HOME"] == "/home"
+    assert environment["UV_CACHE_DIR"] == "/scratch/uv"
+    assert not secrets & environment.keys()
 
 
 @pytest.mark.parametrize(

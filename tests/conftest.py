@@ -266,14 +266,14 @@ class FakeAgent:
     reports: list[list[Reproduction]] = field(default_factory=list[list[Reproduction]])
     # What blocks each call of the worker, while there are any left
     blocks: list[str] = field(default_factory=list[str])
-    # The schema and the commands of each call
+    # The schema and the domains of each call
     permissions: list[tuple[str, list[str] | None]] = field(
         default_factory=list[tuple[str, list[str] | None]]
     )
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
-    # The tracked files that the worker deletes with `git rm`
+    # The tracked files that the worker deletes with `rm`
     removes: list[str] = field(default_factory=list[str])
 
     def __call__[T: BaseModel](
@@ -284,10 +284,10 @@ class FakeAgent:
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        domains: Sequence[str] | None = None,
     ) -> Answer[T]:
         self.calls.append((model, prompt))
-        granted = None if commands is None else list(commands)
+        granted = None if domains is None else list(domains)
         self.permissions.append((schema.__name__, granted))
         value: BaseModel
         if schema is Verdicts:
@@ -300,7 +300,7 @@ class FakeAgent:
             for name, text in self.files.items():
                 (folder / name).write_text(text)
             for name in self.removes:
-                git(folder, "rm", "-q", name)
+                (folder / name).unlink()
             blocked = self.blocks.pop(0) if self.blocks else ""
             reports = self.reports.pop(0) if self.reports else []
             value = WorkerReport(summary="done", blocked=blocked, reproductions=reports)

@@ -1,8 +1,4 @@
-"""Every Git and GitHub action of the factory.
-
-The only Git command of an agent that changes something is the `git rm` of the
-worker.
-"""
+"""Every Git and GitHub action of the factory. The agents have none."""
 
 import json
 from dataclasses import dataclass

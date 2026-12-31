@@ -193,6 +193,7 @@ review, is answered in a new comment that quotes it.
 
 It needs [uv](https://docs.astral.sh/uv/), the
 [GitHub CLI](https://cli.github.com/) and the coding agent CLI, both signed in.
+The sandbox is built into macOS; Linux needs `bubblewrap` and `socat`.
 
 ```bash
 # Folder that holds the repos.
@@ -254,13 +255,18 @@ of each rejected iteration. The last line is the result. The progress goes to
   the approval of its spec counts as working.
 - The branch starts from the remote copy of the checked-out branch, which has
   to be `develop` in a repo that has one. The pull request goes to it.
-- The agents edit only inside the repo. The worker can delete its tracked files
-  and folders with `git rm`, and the agents have no other Git command that
-  changes anything. The commands of the spec run the code that the worker
-  wrote, with the permissions of the user.
+- The worker runs any command without asking, inside the sandbox of the
+  operating system. It writes only in the repo and in a temporary folder, never
+  in `.git`. It cannot read `.env` files, keys or GitHub credentials, and
+  connects only to the `allowed_domains` of `config.toml`. The agent CLI does
+  not let it change `.claude/skills/`.
+- The checks run outside the sandbox: the code that the worker wrote gets the
+  permissions of the user.
 
 ## Development
 
 ```bash
 ./run-tests.sh
+# Tests the sandbox with the real agent, and spends its quota.
+./run-agent-tests.sh
 ```

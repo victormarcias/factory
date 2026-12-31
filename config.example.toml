@@ -14,6 +14,9 @@ max_iterations = 5
 agent_timeout_minutes = 30
 command_timeout_minutes = 15
 
+# The only domains that the commands of the worker reach
+allowed_domains = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+
 # Model names or aliases that the coding agent CLI accepts
 [models]
 analyst = "opus"

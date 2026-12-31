@@ -195,7 +195,8 @@ principal, se responde en un comentario nuevo que lo cita.
 
 Necesita [uv](https://docs.astral.sh/uv/), la
 [CLI de GitHub](https://cli.github.com/) y la CLI del agente de código, las dos
-con la sesión iniciada.
+con la sesión iniciada. El sandbox viene incluido en macOS; Linux necesita
+`bubblewrap` y `socat`.
 
 ```bash
 # Carpeta que contiene los repos.
@@ -260,13 +261,18 @@ lista de la API.
   la aprobación de su spec cuenta como trabajando.
 - La rama sale de la copia remota de la rama en la que está el checkout, que
   tiene que ser `develop` en un repo que la tenga. El pull request va a ella.
-- Los agentes editan solo dentro del repo. El worker puede borrar sus archivos y
-  carpetas trackeados con `git rm`, y los agentes no tienen ningún otro comando
-  de Git que cambie algo. Los comandos de la spec corren el código que escribió
-  el worker, con los permisos del usuario.
+- El worker corre cualquier comando sin preguntar, dentro del sandbox del
+  sistema operativo. Escribe solo en el repo y en una carpeta temporal, nunca en
+  `.git`. No puede leer archivos `.env`, claves ni credenciales de GitHub, y se
+  conecta solo a los `allowed_domains` de `config.toml`. La CLI del agente no le
+  deja cambiar `.claude/skills/`.
+- Los checks corren fuera del sandbox: el código que escribió el worker tiene
+  los permisos del usuario.
 
 ## Desarrollo
 
 ```bash
 ./run-tests.sh
+# Prueba el sandbox con el agente real, y gasta su cuota.
+./run-agent-tests.sh
 ```

@@ -215,7 +215,7 @@ def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> No
 
     assert agent.permissions == [
         ("Spec", None),
-        ("WorkerReport", ["grep -q ok note.txt"]),
+        ("WorkerReport", ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]),
         ("Review", None),
         ("Verdicts", None),
     ]
@@ -519,7 +519,7 @@ def test_a_finding_that_changes_the_spec_goes_back_to_the_analyst(
                 }
             ]
         },
-        # New commands are new permissions of the worker
+        # The checks run new commands with the permissions of the user
         {"commands": ["test -f note.txt"]},
     ],
 )
