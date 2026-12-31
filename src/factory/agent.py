@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
@@ -10,19 +9,11 @@ from typing import Protocol, cast
 from pydantic import BaseModel, ValidationError
 
 from factory.errors import FactoryError
-from factory.process import run
+from factory.process import clean_environment, run
+from factory.sandbox import Sandbox, read_rules, without_credentials
 
 READ_TOOLS = ("Read", "Glob", "Grep")
 WRITE_TOOLS = ("Edit", "Write")
-# The only Git command of an agent that changes something
-REMOVE_RULE = "Bash(git rm *)"
-DENIED = (
-    "Read(**/.env)",
-    "Read(**/.env.*)",
-    "Read(**/.cv-secret)",
-    "Edit(**/.git/**)",
-    "Bash(gh *)",
-)
 
 
 @dataclass(frozen=True)
@@ -40,9 +31,9 @@ class Agent(Protocol):
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        sandbox: Sandbox | None = None,
     ) -> Answer[T]:
-        """Without commands the agent only reads. With them it also edits."""
+        """Without a sandbox the agent only reads. In one it edits and runs."""
         ...
 
 
@@ -58,11 +49,21 @@ class CliAgent:
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        sandbox: Sandbox | None = None,
     ) -> Answer[T]:
-        arguments = build_arguments(schema, model, repo, commands)
+        arguments = build_arguments(schema, model, repo, sandbox)
+        environment = without_credentials(clean_environment())
+        if sandbox:
+            sandbox.scratch.mkdir(parents=True, exist_ok=True)
+            environment |= sandbox.environment()
         try:
-            result = run(arguments, folder, text=prompt, timeout=self.timeout)
+            result = run(
+                arguments,
+                folder,
+                text=prompt,
+                timeout=self.timeout,
+                environment=environment,
+            )
         except FileNotFoundError as error:
             raise FactoryError(f"Cannot start the agent: {error}") from error
         except subprocess.TimeoutExpired as error:
@@ -74,16 +75,20 @@ def build_arguments(
     schema: type[BaseModel],
     model: str,
     repo: Path,
-    commands: Sequence[str] | None,
+    sandbox: Sandbox | None,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
-    if commands is not None:
+    denied = read_rules()
+    settings: dict[str, object] = {}
+    if sandbox:
         tools += [*WRITE_TOOLS, "Bash"]
-        allowed += [*WRITE_TOOLS, REMOVE_RULE]
-        for command in commands:
-            allowed += [f"Bash({command})", f"Bash({command} *)"]
-    settings = {"permissions": {"allow": allowed, "deny": list(DENIED)}}
+        editable, locked = sandbox.edit_rules()
+        allowed += editable
+        denied += locked
+        # The sandbox allows the commands, so no rule of Bash does
+        settings["sandbox"] = sandbox.settings(clean_environment())
+    settings["permissions"] = {"allow": allowed, "deny": denied}
     return [
         "claude",
         "--print",

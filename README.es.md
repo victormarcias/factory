@@ -24,11 +24,12 @@ Convierte un ticket en un pull request revisado, con tres agentes.
    aceptación, modo y los comandos que verifican el trabajo.
 2. El usuario responde en el chat las preguntas abiertas de la spec, pide
    cambios o la abandona. Una spec sin preguntas se aprueba sola.
-3. El worker la implementa en una rama `feature/<ticket>`. Cuando lo frena algo
-   que solo el usuario puede resolver, la corrida se pausa y pregunta.
-4. Los checks corren los comandos de la spec, los que GitHub va a correr en el
-   pull request y el hook de commit. Una falla vuelve al worker sin llamar al
-   reviewer.
+3. El worker la implementa en una rama `feature/<ticket>` de un clon del repo,
+   corriendo cualquier comando dentro de un sandbox. Cuando lo frena algo que
+   solo el usuario puede resolver, la corrida se pausa y pregunta.
+4. Los checks corren, en el clon, los comandos de la spec, los que GitHub va a
+   correr en el pull request y el hook de commit. Una falla vuelve al worker sin
+   llamar al reviewer.
 5. El reviewer compara el diff con cada criterio, y rechaza los tests
    debilitados. También elige el esfuerzo de la review de PR Agent.
 6. El cambio se commitea, se pushea y se abre como pull request. La factory
@@ -36,7 +37,44 @@ Convierte un ticket en un pull request revisado, con tres agentes.
    corrección, hasta que no queda nada por corregir.
 7. Ready for Approval: el usuario revisa el pull request y lo mergea.
 
-El trabajo abandonado va a un stash de Git.
+El trabajo abandonado va a un stash de Git del repo.
+
+## Clon
+
+Cada corrida trabaja en su propio clon, en `data/clones/`, y nunca toca el
+checkout del repo: puede tener cualquier rama y cambios sin commitear. El clon
+se crea antes de escribir la spec, y todos los agentes lo leen.
+
+- Tiene el mismo `origin`, autor y hooks que el repo. Los archivos ignorados no
+  están: las dependencias se instalan en el clon, y los secretos quedan afuera.
+- La rama sale de `origin/develop` en un repo que la tiene, y de la rama por
+  defecto de `origin` en el resto. El pull request va a esa base. Nunca se reusa
+  una rama que el repo o `origin` ya tienen.
+- La factory commitea en el clon, trae la rama al repo y la pushea desde ahí.
+  Una rama local que está en el checkout, o que tiene commits propios, queda
+  como está: pushea el clon, el commit queda en `origin/<branch>`, y la corrida
+  lo avisa.
+- El clon se borra cuando la corrida termina y su trabajo está en el repo. Una
+  corrida frenada o en pausa lo conserva.
+
+## Sandbox
+
+Todo comando de shell del worker corre sin preguntar, dentro del sandbox del
+sistema operativo, y ningún comando puede salir de él. Una corrida no arranca
+sin uno.
+
+- Los comandos y las herramientas de archivos escriben solo en el clon y en
+  carpetas temporales, nunca en `.git`. Las cachés de npm, uv y pip son
+  temporales.
+- No pueden leer los archivos `.env` ni `.cv-secret`, `~/.ssh`, `~/.aws`,
+  `~/.gnupg` ni las credenciales de GitHub.
+- La red llega solo a los dominios de `allowed_domains` en `config.toml`.
+  `config.example.toml` trae los registros de paquetes de npm y Python.
+- El analyst y el reviewer solo leen.
+
+El sandbox cubre solo al worker. Los checks corren los comandos de la spec, los
+pasos de los workflows y el hook de commit fuera de él, con los permisos del
+usuario, y ejecutan el código que escribió el worker.
 
 ## Checks de GitHub
 
@@ -102,7 +140,7 @@ corregir o comprobar empiezan la siguiente. Un worker bloqueado que sigue y un
 paso reintentado quedan en la misma iteración.
 
 Con algo pendiente y sin iteraciones disponibles, la corrida termina como
-`unresolved`, con el motivo. No pregunta nada, y el repo vuelve a la rama base.
+`unresolved`, con el motivo. No pregunta nada.
 
 - Sin un pull request, el trabajo se commitea, se pushea y se abre como un draft
   que dice qué falta. El trabajo que rechaza el hook de commit, o que tiene
@@ -195,7 +233,8 @@ principal, se responde en un comentario nuevo que lo cita.
 
 Necesita [uv](https://docs.astral.sh/uv/), la
 [CLI de GitHub](https://cli.github.com/) y la CLI del agente de código, las dos
-con la sesión iniciada.
+con la sesión iniciada. El sandbox viene incluido en macOS; Linux necesita
+`bubblewrap` y `socat`.
 
 ```bash
 # Carpeta que contiene los repos.
@@ -255,18 +294,18 @@ lista de la API.
 
 ## Límites
 
-- El repo no puede tener cambios sin commitear, y queda en la rama de la factory
-  hasta que termina la corrida. Trabaja una corrida a la vez, y una que espera
-  la aprobación de su spec cuenta como trabajando.
-- La rama sale de la copia remota de la rama en la que está el checkout, que
-  tiene que ser `develop` en un repo que la tenga. El pull request va a ella.
-- Los agentes editan solo dentro del repo. El worker puede borrar sus archivos y
-  carpetas trackeados con `git rm`, y los agentes no tienen ningún otro comando
-  de Git que cambie algo. Los comandos de la spec corren el código que escribió
-  el worker, con los permisos del usuario.
+- Trabaja una corrida a la vez, y una que espera la aprobación de su spec cuenta
+  como trabajando.
+- En el sandbox de macOS, `pip` verifica con sus propios certificados, mediante
+  `PIP_USE_DEPRECATED=legacy-certs`.
 
 ## Desarrollo
 
 ```bash
 ./run-tests.sh
+./run-agent-tests.sh
 ```
+
+`run-agent-tests.sh` prueba el sandbox con el agente real. Necesita el agente
+con la sesión iniciada y un sandbox, gasta su cuota y falla si faltan. Ningún
+workflow lo corre.

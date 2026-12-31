@@ -28,6 +28,7 @@ from factory.review import (
     table_findings,
 )
 from factory.runs import Runs
+from factory.sandbox import Sandbox, scratch_folder
 from factory.settings import ROOT
 
 type MakeRuns = Callable[..., Runs]
@@ -123,7 +124,7 @@ def test_a_missing_review_stops_and_can_be_retried(
     with pytest.raises(FactoryError, match=message):
         deliver(runs)
     assert runs.report("DEV-1")["step"] == "await_review"
-    assert current_branch(root) == "feature/dev-1"
+    assert current_branch(root) == "main"
     # Only a missing review is waited for, and for 15 minutes
     assert runs.factory.clock() == (0 if message == "review failed" else 900)
 
@@ -213,12 +214,16 @@ def test_only_the_worker_can_edit_and_run(root: Path, make_runs: MakeRuns) -> No
     agent = FakeAgent(verdicts=[make_verdicts("false")])
     deliver(make_runs(agent))
 
+    clone = root.resolve() / "clones" / "DEV-1" / "app"
+    sandbox = Sandbox(clone, scratch_folder("DEV-1"), ("registry.example.com",))
     assert agent.permissions == [
         ("Spec", None),
-        ("WorkerReport", ["grep -q ok note.txt"]),
+        ("WorkerReport", sandbox),
         ("Review", None),
         ("Verdicts", None),
     ]
+    # Every role reads the clone
+    assert agent.folders == [clone] * 4
     roles = ["analyst", "worker", "reviewer", "reviewer"]
     assert [model for model, _ in agent.calls] == roles
     openings = ["analyst", "developer", "reviewer", "reviewer"]
@@ -519,7 +524,7 @@ def test_a_finding_that_changes_the_spec_goes_back_to_the_analyst(
                 }
             ]
         },
-        # New commands are new permissions of the worker
+        # The checks run new commands with the permissions of the user
         {"commands": ["test -f note.txt"]},
     ],
 )

@@ -14,6 +14,11 @@ on the ticket what happens. The program serves a page from the start of the run
 to its end. The user settles the spec in the chat and answers the other pauses
 on the page.
 
+The program works in its own clone of the repo, so the checkout of the user can
+have any branch and uncommitted changes. The worker runs any command there
+without asking, inside a sandbox. Without a sandbox the program ends with an
+`error`.
+
 Every command is `uv run --project "$PROJECTS_ROOT/factory" factory …`. Run
 `start`, `resume` and `retry` in the background. `start` stays alive, also while
 it waits for the user, until the run ends. `resume` hands its answer to that
@@ -70,6 +75,7 @@ is one comment on the ticket, in short lines:
 | `stopped`       | What stopped the run and why                     |
 | `decision`      | What the user decided                            |
 | `pull_request`  | The link, on `linear.review`, and if it is draft |
+| `warning`       | The `reason`, which also goes to the chat        |
 
 The user answers these pauses on the page: a blocked worker and a failed step,
 also when the analyst fails. When a `stopped` fact arrives, show its reason in

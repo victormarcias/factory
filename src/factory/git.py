@@ -1,10 +1,7 @@
-"""Every Git and GitHub action of the factory.
-
-The only Git command of an agent that changes something is the `git rm` of the
-worker.
-"""
+"""Every Git and GitHub action of the factory. The agents have none."""
 
 import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import NotRequired, TypedDict, cast
@@ -13,8 +10,6 @@ from factory.errors import FactoryError
 from factory.process import Result, run
 
 BRANCH_PREFIX = "feature/"
-# Gitflow branches that never are the base of a change
-TEMPORARY_PREFIXES = (BRANCH_PREFIX, "release/", "hotfix/")
 SAFE_ENV_SUFFIXES = (".example", ".sample", ".template")
 
 
@@ -84,40 +79,90 @@ class Repo:
             raise FactoryError(f"git {arguments[0]} failed: {detail}")
         return result
 
-    def require_ready(self) -> str:
-        """Returns the checked-out branch, or stops if work could be lost."""
-        if self.git("status", "--porcelain").output.strip():
-            raise FactoryError(f"{self.path.name} has uncommitted changes.")
-        branch = self.git("branch", "--show-current").output.strip()
-        if not branch:
-            raise FactoryError(f"{self.path.name} has no branch checked out.")
-        if branch != "develop" and self.branch_exists("develop"):
-            raise FactoryError(f"{self.path.name} is on {branch}. Check out develop.")
-        if branch.startswith(TEMPORARY_PREFIXES):
-            raise FactoryError(
-                f"{self.path.name} is on {branch}. Check out the base branch first."
-            )
-        return branch
+    def config(self, key: str) -> str:
+        return self.git("config", "--get", key, check=False).output.strip()
 
-    def create_branch(self, ticket: str) -> tuple[str, str]:
-        """Starts from the remote base, so the PR has no unpushed commits."""
-        base = self.require_ready()
-        self.git("fetch", "origin", base)
-        name = f"{BRANCH_PREFIX}{ticket.lower()}"
-        branch, number = name, 2
-        while self.branch_exists(branch):
-            branch, number = f"{name}-{number}", number + 1
-        self.git("switch", "--no-track", "-c", branch, f"origin/{base}")
-        return base, branch
+    def clone_to(self, path: Path) -> None:
+        """A clone with the origin, the author and the hooks of this repo.
 
-    def branch_exists(self, branch: str) -> bool:
-        names = self.git(
+        It has the base checked out, and it only exists once it is complete.
+        """
+        partial = path.with_name(f"{path.name}.partial")
+        if partial.exists():
+            shutil.rmtree(partial)
+        partial.mkdir(parents=True)
+        clone = Repo(partial)
+        clone.git("init", "--quiet")
+        url = self.git("remote", "get-url", "origin").output.strip()
+        # A relative folder is relative to this repo, not to the clone
+        if ":" not in url:
+            url = str((self.path / url).resolve())
+        clone.git("remote", "add", "origin", url)
+        for key in ("user.name", "user.email", "remote.origin.pushurl"):
+            if value := self.config(key):
+                clone.git("config", key, value)
+        hooks = self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks")
+        clone.git("config", "core.hooksPath", hooks.output.strip())
+        clone.git("fetch", "--quiet", "origin")
+        clone.git("switch", "--quiet", "--detach", f"origin/{clone.base_branch()}")
+        partial.rename(path)
+
+    def base_branch(self) -> str:
+        """`develop` if the repo has it, or else the default branch of origin."""
+        if "develop" in self.remote_branches():
+            return "develop"
+        head = self.git("ls-remote", "--symref", "origin", "HEAD").output
+        for line in head.splitlines():
+            if line.startswith("ref: refs/heads/"):
+                return line.removeprefix("ref: refs/heads/").split("\t")[0]
+        raise FactoryError(f"The origin of {self.path.name} has no default branch.")
+
+    def remote_branches(self) -> set[str]:
+        listed = self.git("ls-remote", "--heads", "origin").output
+        return {line.split("\trefs/heads/")[1] for line in listed.splitlines()}
+
+    def known_branches(self) -> set[str]:
+        """The branches of this repo and of its origin."""
+        local = self.git(
             "for-each-ref",
             "--format=%(refname)",
-            f"refs/heads/{branch}",
-            f"refs/remotes/origin/{branch}",
-        )
-        return bool(names.output.strip())
+            "refs/heads",
+            "refs/remotes/origin",
+        ).output.splitlines()
+        names = {
+            name.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")
+            for name in local
+        }
+        return names | self.remote_branches()
+
+    def create_branch(self, ticket: str, home: "Repo") -> tuple[str, str]:
+        """Creates it in this clone of `home`, from the remote base."""
+        base = self.base_branch()
+        self.git("fetch", "--quiet", "origin")
+        taken = home.known_branches()
+        name = f"{BRANCH_PREFIX}{ticket.lower()}"
+        branch, number = name, 2
+        while branch in taken:
+            branch, number = f"{name}-{number}", number + 1
+        # A repeated step finds the branch of its first attempt in the clone
+        self.git("switch", "--quiet", "--no-track", "-C", branch, f"origin/{base}")
+        return base, branch
+
+    def ref(self, name: str) -> str:
+        """The commit of a ref, or an empty text when it does not exist."""
+        found = self.git("rev-parse", "--verify", "--quiet", name, check=False)
+        return found.output.strip()
+
+    def has_checked_out(self, branch: str) -> bool:
+        trees = self.git("worktree", "list", "--porcelain").output.splitlines()
+        return f"branch refs/heads/{branch}" in trees
+
+    def is_ancestor(self, old: str, new: str) -> bool:
+        return self.git("merge-base", "--is-ancestor", old, new, check=False).code == 0
+
+    def bring(self, source: Path, ref: str) -> None:
+        """Copies the commits of a ref of another repo, without moving anything."""
+        self.git("fetch", "--quiet", "--no-tags", str(source), ref)
 
     def open_pull_request(
         self, base: str, branch: str, title: str, body: str, *, draft: bool = False
@@ -216,11 +261,16 @@ class Repo:
 
 @dataclass(frozen=True)
 class RunBranch:
-    """The branch of a run. Every action first checks that it is checked out."""
+    """The branch of a run, in its clone.
+
+    Every action first checks that it is checked out there. `home` is the repo of
+    the user, which never gets its checkout touched.
+    """
 
     repo: Repo
     base: str
     branch: str
+    home: Repo
 
     def verify(self) -> None:
         current = self.repo.git("branch", "--show-current").output.strip()
@@ -312,18 +362,43 @@ class RunBranch:
         if self.staged_files():
             self.repo.git("commit", "-m", message)
 
-    def push(self) -> None:
+    def publish(self) -> str:
+        """Brings the branch to the repo of the user and pushes it from there.
+
+        A local branch that cannot move without touching the checkout or losing
+        commits stays as it is: the clone pushes, and the warning says so.
+        """
         if not self.branch.startswith(BRANCH_PREFIX):
             raise FactoryError(f"{self.branch} is not a branch of the factory.")
-        self.verify()
-        refspec = f"refs/heads/{self.branch}:refs/heads/{self.branch}"
-        self.repo.git("push", "--set-upstream", "origin", refspec)
+        head = self.head()
+        ref = f"refs/heads/{self.branch}"
+        refspec = f"{ref}:{ref}"
+        self.home.bring(self.repo.path, ref)
+        old = self.home.ref(ref)
+        kept = ""
+        if self.home.has_checked_out(self.branch):
+            kept = "it is checked out"
+        elif old and not self.home.is_ancestor(old, head):
+            kept = "it has commits of its own"
+        if kept:
+            self.repo.git("push", "origin", refspec)
+            tracking = f"{ref}:refs/remotes/origin/{self.branch}"
+            self.home.git("fetch", "--quiet", "--no-tags", "origin", tracking)
+        else:
+            self.home.git("update-ref", ref, head, old)
+            self.home.git("push", "--set-upstream", "origin", refspec)
+        # What the pull request has, so that only later work goes to a stash
+        self.repo.git("update-ref", f"refs/remotes/origin/{self.branch}", head)
+        if not kept:
+            return ""
+        return (
+            f"The local branch {self.branch} of {self.home.path.name} was not "
+            f"moved, because {kept}. The commit {head[:7]} is in "
+            f"origin/{self.branch}."
+        )
 
-    def deliver(self, title: str, body: str, *, draft: bool = False) -> str:
-        """Commits, pushes and opens the pull request."""
-        self.commit(title)
-        self.push()
-        return self.repo.open_pull_request(
+    def open_pull_request(self, title: str, body: str, *, draft: bool = False) -> str:
+        return self.home.open_pull_request(
             self.base, self.branch, f"🤖 {title}", body, draft=draft
         )
 
@@ -331,23 +406,32 @@ class RunBranch:
         self.verify()
         return self.repo.git("rev-parse", "HEAD").output.strip()
 
-    def leave(self) -> None:
-        """Returns to the base."""
-        self.verify()
-        self.repo.git("switch", self.base)
+    def abandon(self, message: str) -> None:
+        """Leaves the work that never was delivered in a stash of the user.
 
-    def abandon(self, message: str, pushed: str = "") -> None:
-        """Stashes the work and returns to the base.
-
-        `pushed` is the last commit of the pull request: a later one that never
-        got there is unfinished work, and goes to the stash too.
+        That includes a commit that did not get to the pull request.
         """
-        if pushed and self.head() != pushed:
-            self.repo.git("reset", "--soft", pushed)
-        self.verify()
+        head = self.head()
+        ref = f"refs/heads/{self.branch}"
+        published = self.repo.ref(f"refs/remotes/origin/{self.branch}")
+        delivered = published or self.repo.ref(self.remote_base)
+        if head != delivered:
+            # The local branch got that commit before its push failed
+            if (
+                published
+                and self.home.ref(ref) == head
+                and not self.home.has_checked_out(self.branch)
+            ):
+                self.home.git("update-ref", ref, published, head)
+            self.repo.git("reset", "--soft", delivered)
         if self.repo.git("status", "--porcelain").output.strip():
             self.repo.git("stash", "push", "--include-untracked", "-m", message)
-        self.leave()
+        # A repeated step finds the stash in the clone, maybe already copied
+        if stash := self.repo.ref("refs/stash"):
+            kept = self.home.git("stash", "list", "--format=%H").output.split()
+            if stash not in kept:
+                self.home.bring(self.repo.path, "refs/stash")
+                self.home.git("stash", "store", "-m", message, stash)
 
 
 def secret_files(names: list[str]) -> list[str]:

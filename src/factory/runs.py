@@ -11,7 +11,6 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command, StateSnapshot
 
 from factory.errors import FactoryError
-from factory.git import Repo
 from factory.graph import Factory, Graph, spec_sections
 from factory.journal import Journal, sections, stage_of
 from factory.models import State
@@ -94,8 +93,8 @@ class Runs:
             raise FactoryError(f"{ticket} already has a run. Resume it.")
         if not request.strip():
             raise FactoryError("The ticket is empty.")
-        name = repo or self.factory.settings.prototypes_repo
-        Repo(find_repo(self.factory.root, name)).require_ready()
+        find_repo(self.factory.root, repo or self.factory.settings.prototypes_repo)
+        self.factory.check_sandbox()
         first = State(
             ticket=ticket.upper(),
             request=request,
@@ -109,6 +108,8 @@ class Runs:
         # A new run has its own state, an empty history and its own id. The old
         # state goes first: it never stands next to the history of another run.
         self.checkpointer.delete_thread(first.ticket)
+        # The previous run ended, so nothing in its clones is left to keep
+        self.factory.discard_clones(first.ticket)
         self.journal.begin(first.ticket)
         detail = sections(ticket=request)
         self.journal.add(first.ticket, "Spec", "Ticket received", detail)
@@ -149,6 +150,8 @@ class Runs:
             raise FactoryError(f"{action} is not valid now. Use: {', '.join(actions)}.")
         if action == "revise" and not note.strip():
             raise FactoryError(f"{action} needs a note with what to change.")
+        if action != "abandon":
+            self.factory.check_sandbox()
         reply = {"action": action, "note": note}
 
         def work() -> None:

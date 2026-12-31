@@ -30,6 +30,8 @@ class Settings(BaseModel):
     max_iterations: int = Field(default=5, ge=1)
     agent_timeout_minutes: int = Field(default=30, ge=1)
     command_timeout_minutes: int = Field(default=15, ge=1)
+    # The only domains that the commands of the worker reach
+    allowed_domains: tuple[str, ...]
     models: Models
 
 

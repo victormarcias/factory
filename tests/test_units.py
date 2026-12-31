@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+from tempfile import gettempdir
+from typing import Any
 
 import pytest
 from conftest import make_review, make_spec
@@ -11,42 +13,110 @@ from factory.git import Repo, RunBranch, secret_files
 from factory.graph import review_feedback
 from factory.models import WorkerReport
 from factory.prompts import rules
+from factory.sandbox import (
+    Sandbox,
+    read_rules,
+    require_sandbox,
+    scratch_folder,
+    secret_paths,
+    without_credentials,
+)
 from factory.settings import ROOT, load_settings
 
+SANDBOX = Sandbox(Path("/clone"), Path("/scratch"), ("pypi.org",))
 
-def settings_rules(arguments: list[str], kind: str) -> list[str]:
+
+def arguments_of(sandbox: Sandbox | None) -> tuple[list[str], dict[str, Any]]:
+    arguments = build_arguments(WorkerReport, "m", Path("/clone"), sandbox)
     found = next(a for a in arguments if a.startswith("--settings="))
-    return json.loads(found.removeprefix("--settings="))["permissions"][kind]
+    return arguments, json.loads(found.removeprefix("--settings="))
 
 
-def permissions(commands: list[str] | None) -> tuple[list[str], list[str]]:
-    arguments = build_arguments(WorkerReport, "m", Path("/repo"), commands)
-    allowed = settings_rules(arguments, "allow")
+def tools_of(arguments: list[str]) -> list[str]:
     tools = next(a for a in arguments if a.startswith("--tools="))
-    return allowed, tools.removeprefix("--tools=").split(",")
+    return tools.removeprefix("--tools=").split(",")
 
 
 def test_readers_cannot_edit_or_run() -> None:
-    allowed, tools = permissions(None)
-    assert tools == ["Read", "Glob", "Grep"]
-    assert allowed == tools
+    arguments, settings = arguments_of(None)
+    assert tools_of(arguments) == ["Read", "Glob", "Grep"]
+    assert settings["permissions"]["allow"] == ["Read", "Glob", "Grep"]
+    assert "sandbox" not in settings
 
 
-def test_the_worker_only_runs_git_rm_and_the_commands_of_the_spec() -> None:
-    allowed, _ = permissions(["uv run pytest"])
-    shell = [rule for rule in allowed if rule.startswith("Bash")]
-    assert shell == [
-        "Bash(git rm *)",
-        "Bash(uv run pytest)",
-        "Bash(uv run pytest *)",
-    ]
-
-
-def test_no_denied_rule_covers_git_rm_and_gh_stays_denied() -> None:
-    arguments = build_arguments(WorkerReport, "m", Path("/repo"), ["pytest"])
-    denied = settings_rules(arguments, "deny")
-    assert [rule for rule in denied if rule.startswith("Bash")] == ["Bash(gh *)"]
+def test_the_worker_runs_any_command_inside_the_sandbox() -> None:
+    arguments, settings = arguments_of(SANDBOX)
+    assert tools_of(arguments)[3:] == ["Edit", "Write", "Bash"]
+    assert "--restricted" in arguments
     assert "--permission-mode=dontAsk" in arguments
+    sandbox = settings["sandbox"]
+    assert sandbox["enabled"]
+    assert sandbox["autoAllowBashIfSandboxed"]
+    assert sandbox["failIfUnavailable"]
+    assert not sandbox["allowUnsandboxedCommands"]
+    assert sandbox["network"] == {"allowedDomains": ["pypi.org"]}
+    assert sandbox["filesystem"]["allowWrite"] == ["/clone", "/scratch"]
+    assert sandbox["filesystem"]["denyWrite"] == ["/clone/.git"]
+    # No list of commands
+    rules = settings["permissions"]["allow"] + settings["permissions"]["deny"]
+    assert not [rule for rule in rules if rule.startswith("Bash")]
+
+
+def test_the_file_tools_only_edit_the_clone_and_the_temporary_folder() -> None:
+    _, settings = arguments_of(SANDBOX)
+    allowed = settings["permissions"]["allow"]
+    assert allowed[3:] == ["Edit(//clone/**)", "Edit(//scratch/**)"]
+    assert "Edit(//clone/.git/**)" in settings["permissions"]["deny"]
+
+
+def test_the_worker_reads_no_secret() -> None:
+    _, settings = arguments_of(SANDBOX)
+    denied = settings["permissions"]["deny"]
+    for name in ("//**/.env", "//**/.cv-secret", "~/.ssh/**", "~/.aws/**"):
+        assert f"Read({name})" in denied
+    assert {"~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh"} <= set(
+        settings["sandbox"]["filesystem"]["denyRead"]
+    )
+    moved = secret_paths({"GH_CONFIG_DIR": "/gh", "XDG_CONFIG_HOME": "/config"})
+    assert {"/gh", "/config/gh"} <= set(moved)
+    assert "Read(//gh/**)" in read_rules({"GH_CONFIG_DIR": "/gh"})
+
+
+def test_no_credential_reaches_an_agent_in_a_variable() -> None:
+    environment = {
+        "GH_TOKEN": "1",
+        "GITHUB_TOKEN": "2",
+        "HOMEBREW_GITHUB_API_TOKEN": "3",
+        "SSH_AUTH_SOCK": "4",
+        "PATH": "/bin",
+    }
+    assert without_credentials(environment) == {"PATH": "/bin"}
+
+
+def test_the_caches_are_in_the_temporary_folder() -> None:
+    environment = SANDBOX.environment()
+    names = {"UV_CACHE_DIR", "npm_config_cache", "PIP_CACHE_DIR"}
+    assert names <= environment.keys()
+    assert all(environment[name].startswith("/scratch/") for name in names)
+    assert scratch_folder("DEV-1").is_relative_to(Path(gettempdir()).resolve())
+
+
+@pytest.mark.parametrize(
+    ("system", "programs", "message"),
+    [
+        ("Windows", [], "not available on Windows"),
+        ("Darwin", ["no-such-program"], "cannot start"),
+        ("Darwin", ["false"], "false failed"),
+    ],
+)
+def test_an_unavailable_sandbox_says_why(
+    monkeypatch: pytest.MonkeyPatch, system: str, programs: list[str], message: str
+) -> None:
+    probes = {"Darwin": tuple((program,) for program in programs)}
+    monkeypatch.setattr("platform.system", lambda: system)
+    monkeypatch.setattr("factory.sandbox.PROBES", probes)
+    with pytest.raises(FactoryError, match=message):
+        require_sandbox()
 
 
 @pytest.mark.parametrize(
@@ -103,7 +173,7 @@ def test_a_review_must_cover_every_criterion() -> None:
 
 def test_the_factory_only_pushes_its_own_branches(tmp_path: Path) -> None:
     with pytest.raises(FactoryError, match="not a branch of the factory"):
-        RunBranch(Repo(tmp_path), "main", "main").push()
+        RunBranch(Repo(tmp_path), "main", "main", Repo(tmp_path)).publish()
 
 
 def test_rules_join_the_shared_and_repo_files(tmp_path: Path) -> None:

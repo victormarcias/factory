@@ -1,7 +1,7 @@
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from factory.models import (
     WorkerReport,
 )
 from factory.runs import Runs
+from factory.sandbox import Sandbox
 from factory.settings import Models, Settings
 
 
@@ -266,14 +267,16 @@ class FakeAgent:
     reports: list[list[Reproduction]] = field(default_factory=list[list[Reproduction]])
     # What blocks each call of the worker, while there are any left
     blocks: list[str] = field(default_factory=list[str])
-    # The schema and the commands of each call
-    permissions: list[tuple[str, list[str] | None]] = field(
-        default_factory=list[tuple[str, list[str] | None]]
+    # The schema and the sandbox of each call
+    permissions: list[tuple[str, Sandbox | None]] = field(
+        default_factory=list[tuple[str, Sandbox | None]]
     )
+    # The folder of each call
+    folders: list[Path] = field(default_factory=list[Path])
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
-    # The tracked files that the worker deletes with `git rm`
+    # The tracked files that the worker deletes with `rm`
     removes: list[str] = field(default_factory=list[str])
 
     def __call__[T: BaseModel](
@@ -284,11 +287,11 @@ class FakeAgent:
         model: str,
         folder: Path,
         repo: Path,
-        commands: Sequence[str] | None = None,
+        sandbox: Sandbox | None = None,
     ) -> Answer[T]:
         self.calls.append((model, prompt))
-        granted = None if commands is None else list(commands)
-        self.permissions.append((schema.__name__, granted))
+        self.permissions.append((schema.__name__, sandbox))
+        self.folders.append(folder)
         value: BaseModel
         if schema is Verdicts:
             value = self.verdicts.pop(0)
@@ -300,7 +303,7 @@ class FakeAgent:
             for name, text in self.files.items():
                 (folder / name).write_text(text)
             for name in self.removes:
-                git(folder, "rm", "-q", name)
+                (folder / name).unlink()
             blocked = self.blocks.pop(0) if self.blocks else ""
             reports = self.reports.pop(0) if self.reports else []
             value = WorkerReport(summary="done", blocked=blocked, reproductions=reports)
@@ -352,6 +355,7 @@ def make_runs(root: Path) -> Callable[..., Runs]:
             prototypes_repo="lab",
             prototypes_dir="prototypes",
             max_iterations=max_iterations,
+            allowed_domains=("registry.example.com",),
             models=Models(
                 analyst="analyst",
                 worker="worker",
@@ -360,7 +364,17 @@ def make_runs(root: Path) -> Callable[..., Runs]:
         )
         clock = FakeClock()
         journal = Journal(root / "journal.sqlite")
-        factory = Factory(settings, root, agent, journal, clock.sleep, clock.time)
+        factory = Factory(
+            settings,
+            root,
+            agent,
+            journal,
+            root / "clones",
+            clock.sleep,
+            clock.time,
+            # The fake agent needs none, and not every system has one
+            check_sandbox=lambda: None,
+        )
         return Runs(factory, InMemorySaver())
 
     return make
