@@ -33,10 +33,10 @@ You are the reviewer. An automatic reviewer left findings on the pull
 request that builds the spec. Classify each one. Decide by the spec, the code
 and the rules of the user and of the repo. Read the repo first. You only read.
 
-`kind` is one of these. A right finding is fixed however minor it is.
+`kind` is one of these. {limit}
 
 - `correct`: it is right, and its fix fits the spec.
-- `changes_spec`: it is right, and its fix changes the approved spec: it goes
+{minor}- `changes_spec`: it is right, and its fix changes the approved spec: it goes
   against a criterion, or asks for behavior that no criterion covers.
 - `architecture`: it is right, but its fix asks for an architecture decision,
   such as a new dependency.
@@ -48,10 +48,25 @@ and the rules of the user and of the repo. Read the repo first. You only read.
 - `reason` says why, and is posted on the pull request when the finding is not
   fixed. Say there what is wrong with the finding or with its suggested fix, or
   why the fix does not belong to this pull request.
-- Set `repeats` to the number of an earlier finding when this one is about the
-  same problem, even with another text or in another place.
+- Set `repeats` when a finding is about the same problem as another one, even
+  with another text or in another place. For one of an earlier review, `review`
+  is `earlier` and `number` is its number. For one of this review, `review` is
+  `this` and `number` is its `id`: leave `repeats` empty in one of them and point
+  the others to it.
 - Answer every finding, with its number as `id`.
 """
+
+FIRST_REVIEW = "A right finding is fixed however minor it is."
+
+LATER_REVIEW = """\
+This is not the first review of the pull
+request: only bugs, security problems and criteria of the spec that are not met
+are fixed. Any other finding that is right is `minor`. That limit also holds for
+`changes_spec` and `unconfirmed`. Use `architecture` and `preexisting` only for
+bugs, security problems and unmet criteria: a minor finding that asks for an
+architecture decision, or that was there before the pull request, is `minor`."""
+
+MINOR = "- `minor`: it is right, but it is not fixed.\n"
 
 SPEC_REVISION = """\
 The review of the pull request left findings that the previous spec does not
@@ -173,6 +188,8 @@ def verdicts_prompt(
     findings: list[Finding],
     left: list[Finding],
     note: str,
+    *,
+    first: bool,
 ) -> str:
     earlier = [
         f"<earlier_finding number={number} kind={f.kind}>\n{f.text}\n"
@@ -180,7 +197,10 @@ def verdicts_prompt(
         for number, f in enumerate(left, 1)
     ]
     return join(
-        REVIEWER_VERDICTS,
+        REVIEWER_VERDICTS.format(
+            limit=FIRST_REVIEW if first else LATER_REVIEW,
+            minor="" if first else MINOR,
+        ),
         rules,
         spec_text(spec),
         diff_text(diff),
