@@ -94,18 +94,21 @@ class Repo:
         clone = Repo(partial)
         clone.git("init", "--quiet")
         url = self.git("remote", "get-url", "origin").output.strip()
-        # A relative folder is relative to this repo, not to the clone
-        if ":" not in url:
-            url = str((self.path / url).resolve())
-        clone.git("remote", "add", "origin", url)
-        for key in ("user.name", "user.email", "remote.origin.pushurl"):
+        clone.git("remote", "add", "origin", self.absolute_url(url))
+        for key in ("user.name", "user.email"):
             if value := self.config(key):
                 clone.git("config", key, value)
+        if pushurl := self.config("remote.origin.pushurl"):
+            clone.git("config", "remote.origin.pushurl", self.absolute_url(pushurl))
         hooks = self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks")
         clone.git("config", "core.hooksPath", hooks.output.strip())
         clone.git("fetch", "--quiet", "origin")
         clone.git("switch", "--quiet", "--detach", f"origin/{clone.base_branch()}")
         partial.rename(path)
+
+    def absolute_url(self, url: str) -> str:
+        """A relative folder is relative to this repo, not to its clone."""
+        return url if ":" in url else str((self.path / url).resolve())
 
     def base_branch(self) -> str:
         """`develop` if the repo has it, or else the default branch of origin."""

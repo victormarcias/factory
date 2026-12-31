@@ -128,9 +128,11 @@ def test_the_clone_has_the_origin_the_author_and_the_hooks(
 
 def test_a_relative_origin_works_from_the_clone(root: Path) -> None:
     git(root / "app", "remote", "set-url", "origin", "../app.git")
+    git(root / "app", "remote", "set-url", "--push", "origin", "../app.git")
     Repo(root / "app").clone_to(root / "deep" / "clone")
-    url = git(root / "deep" / "clone", "remote", "get-url", "origin")
-    assert Path(url) == (root / "app.git").resolve()
+    for direction in ([], ["--push"]):
+        url = git(root / "deep" / "clone", "remote", "get-url", *direction, "origin")
+        assert Path(url) == (root / "app.git").resolve()
 
 
 @pytest.mark.parametrize("cause", ["checked out", "own commits"])
