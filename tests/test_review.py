@@ -1025,6 +1025,7 @@ def test_a_retried_classification_keeps_the_number_of_the_review(
         deliver(runs)
 
     assert runs.retry("DEV-1")["status"] == "delivered"
+    assert runs.state("DEV-1").reviews == 2
 
 
 def test_a_retried_wait_keeps_the_number_of_the_review(
@@ -1040,3 +1041,4 @@ def test_a_retried_wait_keeps_the_number_of_the_review(
     set_reviews(root, ONE)
     with pytest.raises(FactoryError, match="`minor` in the first review"):
         runs.retry("DEV-1")
+    assert runs.state("DEV-1").reviews == 1
