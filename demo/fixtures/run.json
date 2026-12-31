@@ -1,0 +1,304 @@
+{
+  "state": {
+    "ticket": "DEMO-42",
+    "ticket_link": "https://example.com/DEMO-42",
+    "title": "Show the due date of each loan",
+    "summary": "Demo with invented data: the list of loans shows the due date of each book.",
+    "run": "demo",
+    "limit": 5,
+    "pr_link": "https://example.com/library/pull/42"
+  },
+  "pauseAfter": 5,
+  "pause": {
+    "id": 1,
+    "kind": "blocked",
+    "happened": "The worker is blocked: The spec does not say how many days a loan lasts.",
+    "changes": "The run is paused, and the work stays where it is.",
+    "actions": [
+      {
+        "action": "continue",
+        "label": "Continue",
+        "effect": "The worker goes on, and reads your answer."
+      },
+      {
+        "action": "abandon",
+        "label": "Abandon",
+        "effect": "Ends the run. Unfinished work goes to a Git stash, and an open pull request stays open."
+      }
+    ],
+    "note": true
+  },
+  "steps": [
+    {
+      "time": 1767607200,
+      "stage": "Spec",
+      "title": "Ticket received",
+      "detail": [
+        {
+          "label": "Ticket",
+          "text": "Show the due date of each loan\n\nReaders do not know when to return a book. Show the due date in the list of loans, and mark the late ones."
+        }
+      ],
+      "url": "",
+      "iteration": 0
+    },
+    {
+      "time": 1767607380,
+      "stage": "Spec",
+      "title": "Spec written",
+      "detail": [
+        {
+          "label": "Summary",
+          "text": "The list of loans shows the due date of each book, and marks the late ones."
+        },
+        {
+          "label": "Criteria",
+          "text": "- Each loan shows its due date.\n- A loan past its due date is marked as late.\n- A returned book is never late."
+        },
+        {
+          "label": "Repo",
+          "text": "library"
+        },
+        {
+          "label": "Mode",
+          "text": "project, in ."
+        },
+        {
+          "label": "Commands",
+          "text": "npm test\nnpm run lint"
+        }
+      ],
+      "url": "",
+      "iteration": 0
+    },
+    {
+      "time": 1767607560,
+      "stage": "Spec",
+      "title": "Spec approved",
+      "detail": [],
+      "url": "",
+      "iteration": 0
+    },
+    {
+      "time": 1767607560,
+      "stage": "Worker",
+      "title": "Branch feature/demo-42 from develop",
+      "detail": [],
+      "url": "",
+      "iteration": 1
+    },
+    {
+      "time": 1767607740,
+      "stage": "Worker",
+      "title": "Worker blocked",
+      "detail": [
+        {
+          "label": "Blocked by",
+          "text": "The spec does not say how many days a loan lasts."
+        },
+        {
+          "label": "Why this iteration",
+          "text": "First build of the spec."
+        },
+        {
+          "label": "Files touched",
+          "text": "None."
+        }
+      ],
+      "url": "",
+      "iteration": 1
+    },
+    {
+      "time": 1767608100,
+      "stage": "Worker",
+      "title": "Change written",
+      "detail": [
+        {
+          "label": "Why this iteration",
+          "text": "The worker was blocked: the spec does not say how many days a loan lasts."
+        },
+        {
+          "label": "Files touched",
+          "text": "src/loans.ts\ntests/loans.test.ts"
+        },
+        {
+          "label": "Changes in this iteration",
+          "text": "+export const LOAN_DAYS = 14;\n+\n+export function isLate(loan: Loan, today: Date): boolean {\n+  return today > dueDate(loan);\n+}"
+        },
+        {
+          "label": "Worker summary",
+          "text": "Loans have a due date and a late mark."
+        }
+      ],
+      "url": "",
+      "iteration": 1
+    },
+    {
+      "time": 1767608220,
+      "stage": "Checks",
+      "title": "Checks failed",
+      "detail": [
+        {
+          "label": "Reason",
+          "text": "npm test\n\nFAIL tests/loans.test.ts\n  a returned book is never late\n    expected false, received true"
+        }
+      ],
+      "url": "",
+      "iteration": 1
+    },
+    {
+      "time": 1767608460,
+      "stage": "Worker",
+      "title": "Change written",
+      "detail": [
+        {
+          "label": "Why this iteration",
+          "text": "A returned book is marked as late."
+        },
+        {
+          "label": "Files touched",
+          "text": "src/loans.ts"
+        },
+        {
+          "label": "Changes in this iteration",
+          "text": "-  return today > dueDate(loan);\n+  return !loan.returned && today > dueDate(loan);"
+        },
+        {
+          "label": "Worker summary",
+          "text": "A returned book is never late."
+        }
+      ],
+      "url": "",
+      "iteration": 2
+    },
+    {
+      "time": 1767608580,
+      "stage": "Checks",
+      "title": "Checks passed",
+      "detail": [],
+      "url": "",
+      "iteration": 2
+    },
+    {
+      "time": 1767608700,
+      "stage": "Reviewer",
+      "title": "Change approved",
+      "detail": [],
+      "url": "",
+      "iteration": 2
+    },
+    {
+      "time": 1767608760,
+      "stage": "Reviewer",
+      "title": "Pull request opened",
+      "detail": [
+        {
+          "label": "Pull request",
+          "text": "https://example.com/library/pull/42"
+        },
+        {
+          "label": "Review effort",
+          "text": "low: a small change in one module."
+        }
+      ],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 2
+    },
+    {
+      "time": 1767609060,
+      "stage": "Reviewer",
+      "title": "Review received",
+      "detail": [
+        {
+          "label": "Findings",
+          "text": "1. The due date ignores the time zone of the library.\n\n2. Rename `isLate` to `late`."
+        }
+      ],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 2
+    },
+    {
+      "time": 1767609180,
+      "stage": "Reviewer",
+      "title": "Review classified",
+      "detail": [
+        {
+          "label": "Findings",
+          "text": "1. [correct] The due date ignores the time zone of the library.\nWhy: a loan can be late one day early.\n\n2. [style] Rename `isLate` to `late`.\nWhy: no rule of the repo asks for it."
+        }
+      ],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 2
+    },
+    {
+      "time": 1767609480,
+      "stage": "Worker",
+      "title": "Review findings fixed",
+      "detail": [
+        {
+          "label": "Why this iteration",
+          "text": "The due date ignores the time zone of the library."
+        },
+        {
+          "label": "Files touched",
+          "text": "src/loans.ts\ntests/loans.test.ts"
+        },
+        {
+          "label": "Changes in this iteration",
+          "text": "-  const due = new Date(loan.start);\n+  const due = startOfDay(loan.start, LIBRARY_ZONE);"
+        },
+        {
+          "label": "Worker summary",
+          "text": "Due dates use the time zone of the library."
+        }
+      ],
+      "url": "",
+      "iteration": 3
+    },
+    {
+      "time": 1767609600,
+      "stage": "Checks",
+      "title": "Checks passed",
+      "detail": [],
+      "url": "",
+      "iteration": 3
+    },
+    {
+      "time": 1767609720,
+      "stage": "Reviewer",
+      "title": "Change approved",
+      "detail": [],
+      "url": "",
+      "iteration": 3
+    },
+    {
+      "time": 1767609780,
+      "stage": "Reviewer",
+      "title": "Fix pushed",
+      "detail": [],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 3
+    },
+    {
+      "time": 1767610080,
+      "stage": "Reviewer",
+      "title": "Review received",
+      "detail": [
+        {
+          "label": "Findings",
+          "text": "No findings."
+        }
+      ],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 3
+    },
+    {
+      "time": 1767610080,
+      "stage": "Ready for Approval",
+      "title": "Ready to review",
+      "detail": [],
+      "url": "https://example.com/library/pull/42",
+      "iteration": 3
+    }
+  ]
+}
