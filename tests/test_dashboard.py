@@ -401,7 +401,6 @@ def command_line(
         return agent
 
     monkeypatch.setattr(cli, "CliAgent", cli_agent)
-    monkeypatch.setattr(cli, "require_sandbox", lambda: None)
     (root / "ticket.md").write_text("Add a note")
 
     def run(*arguments: str) -> dict[str, object]:

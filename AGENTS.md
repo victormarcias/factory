@@ -22,29 +22,18 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 - `agent.py` is the only file that calls the coding agent CLI, and `git.py`
   the only one that calls Git and GitHub.
 - `sandbox.py` has the limits of the worker: what it writes, reads and connects
-  to, and the check that the system has a sandbox.
-- Each run works in its own clone, in `data/clones/`. The checkout of the repo
-  is never touched: the factory commits in the clone, brings the branch to the
-  repo and pushes it from there, and leaves unfinished work in a stash of the
-  repo.
+  to. After changing it, run `./run-agent-tests.sh`, which tests them with the
+  real agent. No workflow runs it.
 - `graph.py` writes the effort of the review in the pull request, and
   `.github/workflows/pr_agent.yml` looks for that exact text.
-- The agents never get network tools. The analyst and the reviewer only read.
-  The worker runs any command inside the sandbox, whose network reaches only
-  `allowed_domains`, and cannot write in `.git`. A change to their permissions
-  needs the user's approval.
-- The agents and their commands get only the variables of the user listed in
-  `AGENT_VARIABLES`, in `sandbox.py`.
-- The checks run outside the sandbox, with the permissions and the environment
-  of the user.
+- The agents never get network tools. The worker runs any command inside the
+  sandbox, and cannot write in `.git`. A change to their permissions needs the
+  user's approval.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.
 - The run state holds plain values, saved in `data/runs.sqlite` with the steps.
 - `./run-tests.sh` runs the linter, the type checker and the tests. The tests
   use real Git repos in a temporary folder, a fake agent and a fake `gh`.
-- `./run-agent-tests.sh` runs `agent_tests/`, which test the sandbox with the
-  real agent. Run it after a change to the permissions of the agents. No
-  workflow runs it.
 - `typings/` declares the types that LangGraph leaves incomplete. A new use of
   its graph API is declared there.
 - `/factory` is in `.claude/skills/factory/`. It reads and updates the

@@ -30,9 +30,12 @@ ACTIONS: list[Callable[[RunBranch], object]] = [
     lambda run: run.staged_diff(),
     lambda run: run.run_commit_hook(),
     lambda run: run.commit("Work"),
-    lambda run: run.publish(),
+    lambda run: run.push(),
+    lambda run: run.deliver("Work", "Body"),
     lambda run: run.abandon("Work"),
+    lambda run: run.abandon("Work", "0000"),
     lambda run: run.head(),
+    lambda run: run.leave(),
     lambda run: run.changed_files(),
     lambda run: run.snapshot(),
     lambda run: run.changes("HEAD", "HEAD"),
@@ -48,20 +51,18 @@ def test_no_action_touches_another_branch(
     (app / "draft.txt").write_text("mine")
     before = snapshot(root)
     with pytest.raises(FactoryError, match=WRONG_BRANCH):
-        action(RunBranch(Repo(app), "main", "feature/dev-1", Repo(app)))
+        action(RunBranch(Repo(app), "main", "feature/dev-1"))
     assert snapshot(root) == before
     assert not (root / "gh.log").exists()
 
 
 def test_the_branch_follows_its_remote_one_only_after_the_push(root: Path) -> None:
-    app, home = root / "app", Repo(root / "app")
-    home.clone_to(root / "clone")
-    clone = Repo(root / "clone")
-    base, branch = clone.create_branch("DEV-1", home)
+    app = root / "app"
+    repo = Repo(app)
+    base, branch = repo.create_branch("DEV-1")
     upstream = ["for-each-ref", "--format=%(upstream:short)", f"refs/heads/{branch}"]
-    assert git(clone.path, *upstream) == ""
     assert git(app, *upstream) == ""
-    RunBranch(clone, base, branch, home).publish()
+    RunBranch(repo, base, branch).push()
     assert git(app, *upstream) == f"origin/{branch}"
 
 
@@ -74,7 +75,6 @@ def test_the_reviewer_never_reads_another_branch(
         request="Add a note",
         requested_repo="app",
         repo=str(root / "app"),
-        clone=str(root / "app"),
         base="main",
         branch="feature/dev-1",
         spec=make_spec(),

@@ -3,4 +3,4 @@
 # its quota, so no workflow runs them.
 set -e
 cd "$(dirname "$0")"
-uv run pytest agent_tests --numprocesses=0 "$@"
+uv run pytest agent_tests --numprocesses=2 "$@"

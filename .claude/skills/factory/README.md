@@ -16,7 +16,6 @@ other pauses are answered there. `/factory log DEV-12` opens the page of a past
 run, from the log attached to the ticket.
 
 It reads the ticket, comments on it, moves its state and creates the new tickets
-through the Linear connector. The run works in its own clone of the repo of the
-ticket, where the worker runs any command inside a sandbox, without asking. It
-brings a `feature/*` branch to the repo without touching its checkout, pushes it
-and opens the pull request. Instructions: [SKILL.md](SKILL.md).
+through the Linear connector. In the repo of the ticket it creates a `feature/*`
+branch, pushes it and opens the pull request. Instructions:
+[SKILL.md](SKILL.md).

@@ -1,6 +1,5 @@
 """The flow: analyst, user approval, worker, checks, reviewer and delivery."""
 
-import shutil
 import sys
 import time
 from collections import Counter
@@ -31,7 +30,6 @@ from factory.models import (
 )
 from factory.review import pr_agent_workflows, wait_for_review
 from factory.roles import Roles
-from factory.sandbox import require_sandbox, scratch_folder
 from factory.settings import Settings
 
 # Only the fields of State that a node changes
@@ -224,11 +222,8 @@ class Factory:
     root: Path
     agent: Agent
     journal: Journal
-    # Folder of the clones, one inside for each ticket
-    clones: Path
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
-    check_sandbox: Callable[[], None] = require_sandbox
 
     # Helpers
 
@@ -236,29 +231,8 @@ class Factory:
     def roles(self) -> Roles:
         return Roles(self.settings, self.root, self.agent)
 
-    def clone(self, ticket: str, repo: Path) -> Path:
-        """The clone of the run for a repo, created the first time."""
-        path = self.clones.resolve() / ticket / repo.name
-        if not path.is_dir():
-            Repo(repo).clone_to(path)
-        return path
-
-    def discard_clones(self, ticket: str) -> None:
-        """Only once their work is in the repo of the user, or has none."""
-        if (self.clones / ticket).exists():
-            shutil.rmtree(self.clones / ticket)
-        shutil.rmtree(scratch_folder(ticket), ignore_errors=True)
-
     def run_branch(self, state: State) -> RunBranch:
-        home = Repo(Path(state.repo))
-        return RunBranch(Repo(Path(state.clone)), state.base, state.branch, home)
-
-    def publish(self, state: State, branch: RunBranch) -> None:
-        if warning := branch.publish():
-            log(warning)
-            detail = sections(reason=warning)
-            self.add_step(state, "Reviewer", "Local branch not moved", detail)
-            self.journal.fact(state.ticket, "warning", reason=warning)
+        return RunBranch(Repo(Path(state.repo)), state.base, state.branch)
 
     def note_on_pr(
         self, state: State, findings: list[Finding], commit: str = ""
@@ -316,7 +290,6 @@ class Factory:
         log("Analyst: writing the spec")
         previous = state.spec
         home = self.roles.home_repo(state)
-        reading = self.clone(state.ticket, home)
         note, cost = state.note, 0.0
         if state.revising and not note:
             note = prompts.revision_note(
@@ -325,16 +298,14 @@ class Factory:
         problems: list[str] = []
         for _ in range(ANSWER_ATTEMPTS):
             answer = self.roles.analyst_spec(
-                state, reading, previous, "\n".join([note, *problems])
+                state, previous, "\n".join([note, *problems])
             )
             cost += answer.cost_usd
             spec = answer.value
-            repo, clone = home, reading
+            repo = home
             if spec.mode == "prototype":
                 repo = self.roles.prototypes_repo()
-                clone = self.clone(state.ticket, repo)
-            prototypes = clone / self.settings.prototypes_dir
-            problems = spec_problems(spec, clone, prototypes)
+            problems = spec_problems(spec, repo, repo / self.settings.prototypes_dir)
             if not state.requested_repo and spec.mode == "project":
                 problems.append("The ticket names no repo: use prototype.")
             approved = state.spec if state.revising else None
@@ -361,7 +332,6 @@ class Factory:
                     "decision": "approve" if automatic else "",
                     "spec": spec.model_dump(),
                     "repo": str(repo),
-                    "clone": str(clone),
                     "note": "",
                     "cost_usd": cost,
                 }
@@ -380,8 +350,7 @@ class Factory:
         return {"decision": answer["action"], "note": answer["note"]}
 
     def prepare(self, state: State) -> Update:
-        home = Repo(Path(state.repo))
-        base, branch = Repo(Path(state.clone)).create_branch(state.ticket, home)
+        base, branch = Repo(Path(state.repo)).create_branch(state.ticket)
         log(f"Branch {branch} from {base}")
         title = f"Branch {branch} from {base}"
         self.journal.add(state.ticket, "Worker", title, iteration=1)
@@ -507,7 +476,7 @@ class Factory:
         url, blocker = state.pr_url, ""
         if url:
             self.note_on_pr(state, [f for f in state.findings if f.for_worker])
-            branch.abandon(f"factory {state.ticket}")
+            branch.abandon(f"factory {state.ticket}", state.head)
         else:
             url, blocker = self.open_draft(state, branch)
         self.add_step(
@@ -527,23 +496,22 @@ class Factory:
             iterations=state.iteration,
             reason=state.feedback,
         )
-        self.discard_clones(state.ticket)
         return {"outcome": "unresolved", "pr_url": url}
 
     def open_draft(self, state: State, branch: RunBranch) -> tuple[str, str]:
         """The URL of the draft, or why the work went to the stash instead."""
         spec, message = state.current_spec, f"factory {state.ticket}"
+        head = branch.head()
         if not (blocker := draft_blocker(branch)):
             try:
                 branch.commit(spec.title)
             except FactoryError as error:
                 blocker = str(error)
         if blocker:
-            branch.abandon(message)
+            branch.abandon(message, head)
             return "", blocker
-        self.publish(state, branch)
         body = pull_request_body(state.ticket, spec, state.feedback)
-        url = branch.open_pull_request(spec.title, body, draft=True)
+        url = branch.deliver(spec.title, body, draft=True)
         self.journal.fact(state.ticket, "pull_request", url=url, draft=True)
         branch.abandon(message)
         return url, ""
@@ -552,12 +520,10 @@ class Factory:
         log("Delivery: opening the pull request")
         spec = state.current_spec
         branch = self.run_branch(state)
-        reviewed = pr_agent_workflows(Path(state.clone))
+        reviewed = pr_agent_workflows(Path(state.repo))
         effort = state.effort if reviewed else ""
         body = pull_request_body(state.ticket, spec, effort=effort)
-        branch.commit(spec.title)
-        self.publish(state, branch)
-        url = branch.open_pull_request(spec.title, body)
+        url = branch.deliver(spec.title, body)
         why = f"{effort}: {state.effort_reason}" if effort else ""
         detail = sections(pull_request=url, review_effort=why)
         self.add_step(state, "Reviewer", "Pull request opened", detail, url)
@@ -566,11 +532,12 @@ class Factory:
 
     def await_review(self, state: State) -> Update:
         log("Review: waiting for PR Agent")
+        repo = Path(state.repo)
         findings = wait_for_review(
-            Repo(Path(state.repo)),
+            Repo(repo),
             state.pr_url,
             state.head,
-            pr_agent_workflows(Path(state.clone)),
+            pr_agent_workflows(repo),
             self.sleep,
             self.clock,
         )
@@ -634,7 +601,7 @@ class Factory:
         log("Delivery: pushing the fix")
         branch = self.run_branch(state)
         branch.commit(f"Fix the review findings: {state.current_spec.title}")
-        self.publish(state, branch)
+        branch.push()
         self.add_step(state, "Reviewer", "Fix pushed", url=state.pr_url)
         return {"head": branch.head()}
 
@@ -648,20 +615,18 @@ class Factory:
         return {"left": [f.model_dump() for f in [*state.left, *not_reproduced]]}
 
     def finish(self, state: State) -> Update:
+        self.run_branch(state).leave()
         self.add_step(state, "Ready for Approval", "Ready to review", url=state.pr_url)
-        self.discard_clones(state.ticket)
         return {"outcome": "delivered"}
 
     def abandon(self, state: State) -> Update:
-        # Without its clone, a run has no work to keep
-        if state.branch and Path(state.clone).is_dir():
-            self.run_branch(state).abandon(f"factory {state.ticket}")
+        if state.branch:
+            self.run_branch(state).abandon(f"factory {state.ticket}", state.head)
         # The stage that the run had reached
         stage = "Worker" if state.branch else "Spec"
         if state.pr_url:
             stage = "Reviewer"
         self.add_step(state, stage, "Run abandoned", url=state.pr_url)
-        self.discard_clones(state.ticket)
         return {"outcome": "abandoned"}
 
     # Routes

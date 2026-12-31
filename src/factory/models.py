@@ -174,8 +174,6 @@ class State(Strict):
     request: str
     requested_repo: str | None
     repo: str = ""
-    # The clone of the repo where the run works
-    clone: str = ""
     base: str = ""
     # Empty until the factory creates it
     branch: str = ""
@@ -219,7 +217,7 @@ class State(Strict):
     @property
     def folder(self) -> Path:
         """Where the commands of the spec run."""
-        return (Path(self.clone) / self.current_spec.path).resolve()
+        return (Path(self.repo) / self.current_spec.path).resolve()
 
     @property
     def first_review(self) -> bool:

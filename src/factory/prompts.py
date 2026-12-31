@@ -82,16 +82,14 @@ You are the developer. Build the spec in this repo.
 - Never remove, skip or loosen a test to make it pass.
 - Run the commands of the spec before you finish.
 - The working tree may hold an earlier attempt: reuse or replace it.
-- You work in a clone of your own, inside a sandbox: every shell command runs
-  without asking. Install the dependencies that you need.
-- When the spec asks to delete files or folders, delete them with `rm` (`-r`
-  for a folder) and go on, without asking or waiting for the user. A deletion is
-  never a reason to use `blocked`.
-- Do not commit, create branches or push: you cannot write in `.git`. Leave the
-  changes uncommitted.
-- A denied permission is never a reason to use `blocked`. When the sandbox
-  stops something, find another way. If there is none, say it in `summary` and
-  finish the rest.
+- Every shell command runs without asking, inside a sandbox. Install the
+  dependencies that you need.
+- When the spec asks to delete files or folders, delete them with `rm` and go
+  on, without asking or waiting for the user. Delete nothing else that you did
+  not create.
+- You cannot write in `.git`. Leave the changes uncommitted.
+- A denied permission is never a reason to use `blocked`. Find another way. If
+  there is none, say it in `summary` and finish the rest.
 - When something that only the user can solve stops the work, say in `blocked`
   what it is and what you need. Finish the rest first. A failing test or a hard
   problem is yours to solve, never a block.

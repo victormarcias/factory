@@ -3,20 +3,17 @@
 import json
 import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
 from factory.errors import FactoryError
-from factory.process import clean_environment, run
-from factory.sandbox import (
-    Sandbox,
-    agent_environment,
-    make_scratch,
-    read_rules,
-)
+from factory.process import run
+from factory.sandbox import SECRETS, agent_environment, sandbox_settings
 
 READ_TOOLS = ("Read", "Glob", "Grep")
 WRITE_TOOLS = ("Edit", "Write")
@@ -37,9 +34,9 @@ class Agent(Protocol):
         model: str,
         folder: Path,
         repo: Path,
-        sandbox: Sandbox | None = None,
+        domains: Sequence[str] | None = None,
     ) -> Answer[T]:
-        """Without a sandbox the agent only reads. In one it edits and runs."""
+        """Without domains the agent only reads. With them it edits and runs."""
         ...
 
 
@@ -55,21 +52,18 @@ class CliAgent:
         model: str,
         folder: Path,
         repo: Path,
-        sandbox: Sandbox | None = None,
+        domains: Sequence[str] | None = None,
     ) -> Answer[T]:
-        arguments = build_arguments(schema, model, repo, sandbox)
-        environment = agent_environment(os.environ)
-        if sandbox:
-            make_scratch(sandbox.scratch)
-            environment |= sandbox.environment()
         try:
-            result = run(
-                arguments,
-                folder,
-                text=prompt,
-                timeout=self.timeout,
-                environment=environment,
-            )
+            with TemporaryDirectory(prefix="factory-") as name:
+                scratch = Path(name).resolve()
+                result = run(
+                    build_arguments(schema, model, repo, scratch, domains),
+                    folder,
+                    text=prompt,
+                    timeout=self.timeout,
+                    environment=agent_environment(os.environ, scratch),
+                )
         except FileNotFoundError as error:
             raise FactoryError(f"Cannot start the agent: {error}") from error
         except subprocess.TimeoutExpired as error:
@@ -81,19 +75,19 @@ def build_arguments(
     schema: type[BaseModel],
     model: str,
     repo: Path,
-    sandbox: Sandbox | None,
+    scratch: Path,
+    domains: Sequence[str] | None,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
-    denied = read_rules()
+    denied = [f"Read({path})" for path in SECRETS]
     settings: dict[str, object] = {}
-    if sandbox:
+    if domains is not None:
         tools += [*WRITE_TOOLS, "Bash"]
-        editable, locked = sandbox.edit_rules()
-        allowed += editable
-        denied += locked
-        # The sandbox allows the commands, so no rule of Bash does
-        settings["sandbox"] = sandbox.settings(clean_environment())
+        # A rule with two slashes is an absolute path
+        allowed += [f"Edit(/{repo}/**)", f"Edit(/{scratch}/**)"]
+        denied += [f"Edit(/{repo}/.git/**)"]
+        settings["sandbox"] = sandbox_settings(repo, scratch, domains)
     settings["permissions"] = {"allow": allowed, "deny": denied}
     return [
         "claude",

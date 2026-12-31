@@ -91,9 +91,7 @@ def test_a_blocked_worker_asks_the_user_without_spending_an_iteration(
     assert paused["actions"] == ["continue", "abandon"]
     assert paused["iterations"] == 1
     assert agent.count("reviewer") == 0
-    # The work stays in the clone while the run waits
-    assert git(root / "app", "branch", "--show-current") == "main"
-    assert (root / "clones" / "DEV-1" / "app" / "note.txt").read_text() == "half"
+    assert git(root / "app", "branch", "--show-current") == "feature/dev-1"
 
     result = runs.resume("DEV-1", "continue", "Leave x out")
     assert result["status"] == "delivered"
@@ -212,6 +210,17 @@ def test_invalid_spec_is_rewritten_once(make_runs: MakeRuns) -> None:
         start(make_runs(FakeAgent(specs=[bad, bad])))
 
 
+def test_uncommitted_changes_stop_the_run_before_any_agent(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    (root / "app" / "draft.txt").write_text("mine")
+    agent = FakeAgent()
+    with pytest.raises(FactoryError, match="uncommitted changes"):
+        start(make_runs(agent))
+    assert agent.calls == []
+    assert (root / "app" / "draft.txt").read_text() == "mine"
+
+
 def test_unpushed_commits_stay_out_of_the_branch(
     root: Path, make_runs: MakeRuns
 ) -> None:
@@ -277,29 +286,21 @@ def test_wrong_answers_are_refused(
     assert runs.report("DEV-1")["waiting_for"] == "spec"
 
 
-def test_a_repo_with_develop_starts_from_it(root: Path, make_runs: MakeRuns) -> None:
-    app = root / "app"
-    git(app, "switch", "-qc", "develop")
-    (app / "new.txt").write_text("develop")
-    git(app, "add", "-A")
-    git(app, "commit", "-qm", "Develop")
-    git(app, "push", "-q", "origin", "develop")
-    git(app, "switch", "-q", "main")
+def test_a_repo_with_develop_only_starts_from_it(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    git(root / "app", "push", "-q", "origin", "main:develop")
     runs = make_runs(FakeAgent())
+    with pytest.raises(FactoryError, match="Check out develop"):
+        start(runs)
+    git(root / "app", "switch", "-q", "develop")
     start(runs)
     runs.resume("DEV-1", "approve")
     assert "--base=develop" in (root / "gh.log").read_text()
-    assert git(root / "app.git", "show", "feature/dev-1:new.txt") == "develop"
 
 
-@pytest.mark.parametrize("where", ["local", "origin"])
-def test_an_existing_feature_is_never_reused(
-    root: Path, make_runs: MakeRuns, where: str
-) -> None:
-    if where == "local":
-        git(root / "app", "branch", "feature/dev-1")
-    else:
-        git(root / "app.git", "branch", "feature/dev-1", "main")
+def test_an_existing_feature_is_never_reused(root: Path, make_runs: MakeRuns) -> None:
+    git(root / "app", "branch", "feature/dev-1")
     runs = make_runs(FakeAgent())
     start(runs)
     result = runs.resume("DEV-1", "approve")

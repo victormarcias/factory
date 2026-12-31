@@ -24,12 +24,11 @@ Turns a ticket into a reviewed pull request with three agents.
    criteria, mode and the commands that check the work.
 2. The user answers the open questions of the spec in the chat, asks for
    changes or abandons it. A spec without them is approved on its own.
-3. The worker builds it on a `feature/<ticket>` branch of a clone of the repo,
-   running any command inside a sandbox. When something that only the user can
-   solve stops it, the run pauses and asks.
-4. The checks run, in the clone, the commands of the spec, the ones that GitHub
-   will run on the pull request and the commit hook. A failure goes back to the
-   worker without calling the reviewer.
+3. The worker builds it on a `feature/<ticket>` branch. When something that only
+   the user can solve stops it, the run pauses and asks.
+4. The checks run the commands of the spec, the ones that GitHub will run on the
+   pull request and the commit hook. A failure goes back to the worker without
+   calling the reviewer.
 5. The reviewer compares the diff with each criterion, and rejects weakened
    tests. It also chooses the effort of the PR Agent review.
 6. The change is committed, pushed and opened as a pull request. The factory
@@ -37,54 +36,7 @@ Turns a ticket into a reviewed pull request with three agents.
    fix, until nothing is left to fix.
 7. Ready for Approval: the user checks the pull request and merges it.
 
-Abandoned work goes to a Git stash of the repo.
-
-## Clone
-
-Each run works in its own clone, in `data/clones/`, and never touches the
-checkout of the repo: it can have any branch and uncommitted changes. The clone
-is made before the spec is written, and every agent reads it.
-
-- It has the same `origin`, author and hooks as the repo. Ignored files are not
-  in it: dependencies are installed in the clone, and secrets stay out.
-- The branch starts from `origin/develop` in a repo that has it, and from the
-  default branch of `origin` in the rest. The pull request goes to that base. A
-  branch that the repo or `origin` already has is never reused.
-- The factory commits in the clone, brings the branch to the repo and pushes it
-  from there. A local branch that is checked out, or has commits of its own,
-  stays as it is: the clone pushes, the commit is in `origin/<branch>`, and the
-  run warns about it.
-- The clone is deleted when the run ends and its work is in the repo. A stopped
-  or paused run keeps it.
-
-## Sandbox
-
-Every shell command of the worker runs without asking, inside the sandbox of the
-operating system, and no command can leave it. A run does not start without one.
-
-- The commands and the file tools write only in the clone and in temporary
-  folders, never in `.git`. The caches of npm, uv and pip are temporary.
-- They cannot read `.env` or `.cv-secret` files, `~/.ssh`, `~/.aws`, `~/.gnupg`
-  or the GitHub credentials.
-- The network reaches only the domains of `allowed_domains` in `config.toml`.
-  `config.example.toml` has the package registries of npm and Python.
-- The analyst and the reviewer only read.
-
-The agents and the commands of the worker get these variables of the user, and
-no other one of the user reaches them:
-
-- `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM` and `TZ`.
-- `TMPDIR`, `TMP` and `TEMP`.
-- `LANG`, `LANGUAGE`, `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MESSAGES`,
-  `LC_MONETARY`, `LC_NUMERIC` and `LC_TIME`.
-- `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` and `NODE_EXTRA_CA_CERTS`, for
-  the agent CLI.
-
-The worker also gets the variables of its caches.
-
-The sandbox covers the worker only. The checks run the commands of the spec, the
-steps of the workflows and the commit hook outside of it, with the permissions
-and the environment of the user, and they run the code that the worker wrote.
+Abandoned work goes to a Git stash.
 
 ## Checks of GitHub
 
@@ -149,7 +101,7 @@ next one. A blocked worker that goes on and a retried step stay in the same
 iteration.
 
 With something pending and no iteration left, the run ends as `unresolved`,
-with the reason. It asks nothing.
+with the reason. It asks nothing, and the repo returns to the base branch.
 
 - Without a pull request, the work is committed, pushed and opened as a draft
   that says what is missing. Work that the commit hook rejects, or that has
@@ -298,18 +250,23 @@ of each rejected iteration. The last line is the result. The progress goes to
 
 ## Limits
 
-- One run works at a time, and a run that waits for the approval of its spec
-  counts as working.
-- In the sandbox of macOS, `pip` verifies with its own certificates, through
-  `PIP_USE_DEPRECATED=legacy-certs`.
+- The repo must have no uncommitted changes, and stays on the branch of the
+  factory until the run ends. One run works at a time, and a run that waits for
+  the approval of its spec counts as working.
+- The branch starts from the remote copy of the checked-out branch, which has
+  to be `develop` in a repo that has one. The pull request goes to it.
+- The worker runs any command without asking, inside the sandbox of the
+  operating system. It writes only in the repo and in a temporary folder, never
+  in `.git`. It cannot read `.env` files, keys or GitHub credentials, and
+  connects only to the `allowed_domains` of `config.toml`. The agent CLI does
+  not let it change `.claude/skills/`.
+- The checks run outside the sandbox: the code that the worker wrote gets the
+  permissions of the user.
 
 ## Development
 
 ```bash
 ./run-tests.sh
+# Tests the sandbox with the real agent, and spends its quota.
 ./run-agent-tests.sh
 ```
-
-`run-agent-tests.sh` tests the sandbox with the real agent. It needs the agent
-signed in and a sandbox, spends its quota and fails without them. No workflow
-runs it.

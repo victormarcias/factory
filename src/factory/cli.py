@@ -20,7 +20,6 @@ from factory.errors import Busy, FactoryError
 from factory.graph import Factory, log
 from factory.journal import Journal
 from factory.runs import Runs, Work
-from factory.sandbox import require_sandbox
 from factory.settings import ROOT, load_settings, projects_root
 
 
@@ -93,14 +92,7 @@ def execute_here(
     data.mkdir(exist_ok=True)
     path = data / "runs.sqlite"
     agent = CliAgent(settings.agent_timeout_minutes * 60)
-    factory = Factory(
-        settings,
-        projects_root(),
-        agent,
-        Journal(path),
-        data.resolve() / "clones",
-        check_sandbox=require_sandbox,
-    )
+    factory = Factory(settings, projects_root(), agent, Journal(path))
     with closing(sqlite3.connect(path, check_same_thread=False)) as connection:
         runs = Runs(factory, SqliteSaver(connection))
         if options.command == "status":
