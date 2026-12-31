@@ -2,6 +2,7 @@
 
 import os
 import platform
+import stat
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -73,7 +74,20 @@ class Sandbox:
 
 
 def scratch_folder(ticket: str) -> Path:
-    return Path(tempfile.gettempdir()).resolve() / f"factory-{ticket}"
+    base = Path(tempfile.gettempdir()).resolve() / f"factory-{os.getuid()}"
+    return base / ticket
+
+
+def make_scratch(folder: Path) -> None:
+    """Creates it where no other user of the system can write."""
+    base = folder.parent
+    base.mkdir(mode=0o700, exist_ok=True)
+    # Not followed: a link may lead to a folder of someone else
+    found = base.lstat()
+    private = stat.S_ISDIR(found.st_mode) and not found.st_mode & 0o077
+    if not private or found.st_uid != os.getuid():
+        raise FactoryError(f"{base} is not a private folder of this user: remove it.")
+    folder.mkdir(exist_ok=True)
 
 
 def secret_paths(environment: Mapping[str, str]) -> list[str]:

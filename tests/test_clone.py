@@ -144,10 +144,10 @@ def test_a_local_branch_that_cannot_move_is_left_alone(
     start(runs)
     runs.resume("DEV-1", "approve")
     git(app, "switch", "-qc", "feature/dev-1")
-    (app / "mine.txt").write_text("mine")
-    git(app, "add", "-A")
-    git(app, "commit", "-qm", "Mine")
     if cause == "own commits":
+        (app / "mine.txt").write_text("mine")
+        git(app, "add", "-A")
+        git(app, "commit", "-qm", "Mine")
         git(app, "switch", "-q", "main")
     mine = git(app, "rev-parse", "feature/dev-1")
     before = checkout(app)

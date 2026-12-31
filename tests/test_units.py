@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from tempfile import gettempdir
 from typing import Any
@@ -15,6 +16,7 @@ from factory.models import WorkerReport
 from factory.prompts import rules
 from factory.sandbox import (
     Sandbox,
+    make_scratch,
     read_rules,
     require_sandbox,
     scratch_folder,
@@ -91,6 +93,35 @@ def test_no_credential_reaches_an_agent_in_a_variable() -> None:
         "PATH": "/bin",
     }
     assert without_credentials(environment) == {"PATH": "/bin"}
+
+
+def test_the_temporary_folder_of_a_run_is_private(tmp_path: Path) -> None:
+    folder = tmp_path / "base" / "DEV-1"
+    make_scratch(folder)
+    make_scratch(folder)
+    assert folder.is_dir()
+    assert folder.parent.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("taken", ["open", "link", "foreign"])
+def test_a_temporary_folder_that_others_reach_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: str
+) -> None:
+    base = tmp_path / "base"
+    if taken == "link":
+        (tmp_path / "target").mkdir(mode=0o700)
+        base.symlink_to(tmp_path / "target")
+    else:
+        base.mkdir(mode=0o700)
+    if taken == "open":
+        base.chmod(0o777)
+    if taken == "foreign":
+        other = os.getuid() + 1
+        monkeypatch.setattr(os, "getuid", lambda: other)
+
+    with pytest.raises(FactoryError, match="not a private folder"):
+        make_scratch(base / "DEV-1")
+    assert not (base / "DEV-1").exists()
 
 
 def test_the_caches_are_in_the_temporary_folder() -> None:

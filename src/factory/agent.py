@@ -10,7 +10,12 @@ from pydantic import BaseModel, ValidationError
 
 from factory.errors import FactoryError
 from factory.process import clean_environment, run
-from factory.sandbox import Sandbox, read_rules, without_credentials
+from factory.sandbox import (
+    Sandbox,
+    make_scratch,
+    read_rules,
+    without_credentials,
+)
 
 READ_TOOLS = ("Read", "Glob", "Grep")
 WRITE_TOOLS = ("Edit", "Write")
@@ -54,7 +59,7 @@ class CliAgent:
         arguments = build_arguments(schema, model, repo, sandbox)
         environment = without_credentials(clean_environment())
         if sandbox:
-            sandbox.scratch.mkdir(parents=True, exist_ok=True)
+            make_scratch(sandbox.scratch)
             environment |= sandbox.environment()
         try:
             result = run(
