@@ -21,8 +21,9 @@ SECRETS = (
 AGENT_VARIABLES = {
     *("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TZ", "TMPDIR"),
     *("LANG", "LC_ALL", "LC_CTYPE"),
-    # The folder, the session and the certificates of the agent CLI
-    *("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "NODE_EXTRA_CA_CERTS"),
+    # The folder and the certificates of the agent CLI. Its session is never here:
+    # the commands of the worker could write it in the repo
+    *("CLAUDE_CONFIG_DIR", "NODE_EXTRA_CA_CERTS"),
 }
 
 

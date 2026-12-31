@@ -51,12 +51,13 @@ def test_the_worker_runs_any_command_but_only_inside_the_sandbox() -> None:
 
 
 def test_an_agent_gets_only_the_listed_variables() -> None:
-    user = {"PATH": "/bin", "HOME": "/home", "GH_TOKEN": "x", "BLUE_TEAPOT": "x"}
+    secrets = {"GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "BLUE_TEAPOT"}
+    user = {"PATH": "/bin", "HOME": "/home", **dict.fromkeys(secrets, "x")}
     environment = agent_environment(user, Path("/scratch"))
     assert environment["PATH"] == "/bin"
     assert environment["HOME"] == "/home"
     assert environment["UV_CACHE_DIR"] == "/scratch/uv"
-    assert not {"GH_TOKEN", "BLUE_TEAPOT"} & environment.keys()
+    assert not secrets & environment.keys()
 
 
 @pytest.mark.parametrize(
