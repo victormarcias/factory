@@ -15,6 +15,7 @@ from factory.journal import Journal
 from factory.models import (
     CriterionResult,
     Kind,
+    Repeat,
     Reproduction,
     Review,
     Spec,
@@ -58,15 +59,30 @@ def make_review(
     )
 
 
-def make_verdicts(*kinds: Kind, repeats: dict[int, int] | None = None) -> Verdicts:
-    """`repeats` maps a finding to the earlier one that it repeats."""
+def make_verdicts(
+    *kinds: Kind,
+    repeats: dict[int, int] | None = None,
+    same: dict[int, int] | None = None,
+) -> Verdicts:
+    """Each map goes from a finding to the one that it repeats.
+
+    `repeats` points to an earlier review, `same` to the same one.
+    """
+    links = {
+        number: Repeat(review="earlier", number=other)
+        for number, other in (repeats or {}).items()
+    }
+    links |= {
+        number: Repeat(review="this", number=other)
+        for number, other in (same or {}).items()
+    }
     return Verdicts(
         verdicts=[
             Verdict(
                 id=number,
                 kind=kind,
                 reason=f"Reason {number}",
-                repeats=(repeats or {}).get(number),
+                repeats=links.get(number),
             )
             for number, kind in enumerate(kinds, 1)
         ]

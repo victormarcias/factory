@@ -92,6 +92,7 @@ class Review(Strict):
 
 type Kind = Literal[
     "correct",
+    "minor",
     "changes_spec",
     "architecture",
     "preexisting",
@@ -104,6 +105,18 @@ WORKER_KINDS: frozenset[Kind] = frozenset({"correct", "changes_spec", "unconfirm
 TICKET_KINDS: frozenset[Kind] = frozenset({"architecture", "preexisting"})
 
 
+class Repeat(Strict):
+    """The finding about the same problem as the one of the verdict."""
+
+    review: Literal["this", "earlier"] = Field(
+        description="`this` for a finding of this review, `earlier` for one that "
+        "an earlier review left without a fix"
+    )
+    number: int = Field(
+        description="`id` of the finding of this review, or `number` of the earlier one"
+    )
+
+
 class Verdict(Strict):
     id: int = Field(description="Number of the finding")
     kind: Kind = Field(description="Class of the finding")
@@ -111,9 +124,9 @@ class Verdict(Strict):
         min_length=1,
         description="Why it is of that class, in English, in three sentences at most",
     )
-    repeats: int | None = Field(
+    repeats: Repeat | None = Field(
         default=None,
-        description="Number of the earlier finding that this one repeats, if any",
+        description="The finding that this one repeats, if any",
     )
 
 
@@ -133,19 +146,21 @@ class Finding(Strict):
     reason: str = ""
     # An earlier review already left it without a fix
     repeated: bool = False
+    # The finding of the same review that this one repeats. It shares its fate.
+    repeats: int | None = None
     # What the worker found out about an unconfirmed one. Empty until it reports.
     reproduced: bool | None = None
     tried: str = ""
 
     @property
     def for_worker(self) -> bool:
-        """The worker gets it in this review, to fix it or to check it."""
+        """Its problem goes to the worker in this review."""
         return not self.repeated and self.kind in WORKER_KINDS
 
     @property
     def pending(self) -> bool:
-        """The worker still has to fix it or check it."""
-        return self.for_worker and self.reproduced is not False
+        """The worker still has to fix or check it. A repeated one goes once."""
+        return self.for_worker and self.repeats is None and self.reproduced is not False
 
     @property
     def unchecked(self) -> bool:
@@ -184,6 +199,8 @@ class State(Strict):
     # Last commit pushed to a pull request that gets a review
     head: str = ""
     findings: list[Finding] = Field(default_factory=list[Finding])
+    # Reviews of the pull request received so far
+    reviews: int = 0
     # Findings of every review that stay without a fix, with why
     left: list[Finding] = Field(default_factory=list[Finding])
     # The last iteration passed without any change to push
@@ -201,6 +218,11 @@ class State(Strict):
     def folder(self) -> Path:
         """Where the commands of the spec run."""
         return (Path(self.repo) / self.current_spec.path).resolve()
+
+    @property
+    def first_review(self) -> bool:
+        """The only one in which every right finding is fixed."""
+        return self.reviews <= 1
 
     @property
     def pending_findings(self) -> list[Finding]:

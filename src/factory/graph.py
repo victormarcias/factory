@@ -2,6 +2,7 @@
 
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,6 +103,7 @@ def findings_text(findings: list[Finding]) -> str:
         f"{f.id}. "
         + (f"[{f.kind}] " if f.kind else "")
         + ("(repeated) " if f.repeated else "")
+        + (f"(same as {f.repeats}) " if f.repeats else "")
         + f.text
         + (f"\nWhy: {f.reason}" if f.reason else "")
         for f in findings
@@ -117,6 +119,8 @@ def finding_note(finding: Finding, commit: str = "") -> str:
         )
     elif finding.kind in TICKET_KINDS:
         note = f"🤖 Review finding not fixed here: it goes to a new ticket.{why}"
+    elif finding.kind == "minor":
+        note = f"🤖 Review finding is right, but not fixed: it is minor.{why}"
     elif finding.kind not in WORKER_KINDS:
         note = f"🤖 Review finding discarded.{why}"
     elif commit:
@@ -132,26 +136,73 @@ def pending_text(findings: list[Finding]) -> str:
     return "\n\n".join(f.text for f in findings)
 
 
+def verdict_problems(
+    findings: list[Finding], left: list[Finding], answer: Verdicts, *, first: bool
+) -> str:
+    """Why the answer is invalid. An empty text accepts it."""
+    ids = {f.id for f in findings}
+    answered = Counter(v.id for v in answer.verdicts)
+    links = {
+        v.id: v.repeats.number
+        for v in answer.verdicts
+        if v.repeats and v.repeats.review == "this"
+    }
+
+    def in_a_cycle(start: int) -> bool:
+        seen: set[int] = set()
+        number = links.get(start)
+        while number is not None and number != start and number not in seen:
+            seen.add(number)
+            number = links.get(number)
+        return number == start
+
+    unknown_repeats = [
+        v.id
+        for v in answer.verdicts
+        if v.repeats
+        and (
+            v.repeats.number not in ids
+            if v.repeats.review == "this"
+            else not 1 <= v.repeats.number <= len(left)
+        )
+    ]
+    problems = {
+        "Findings without a verdict": ids - answered.keys(),
+        "Findings with more than one verdict": [
+            number for number, times in answered.items() if times > 1
+        ],
+        "Verdicts for findings that do not exist": answered.keys() - ids,
+        "Findings whose `repeats` has a number that does not exist": unknown_repeats,
+        "Findings whose `repeats` points to itself or forms a cycle": [
+            number for number in links if in_a_cycle(number)
+        ],
+        "Findings classed `minor` in the first review": [
+            v.id for v in answer.verdicts if first and v.kind == "minor"
+        ],
+    }
+    return " ".join(
+        f"{problem}: {sorted(set(numbers))}."
+        for problem, numbers in problems.items()
+        if numbers
+    )
+
+
 def classified(
     findings: list[Finding], left: list[Finding], answer: Verdicts
-) -> list[Finding] | None:
-    """None unless there is one valid verdict for each finding."""
+) -> list[Finding]:
+    """The findings with their class, from an answer without problems."""
     verdicts = {v.id: v for v in answer.verdicts}
-    if sorted(v.id for v in answer.verdicts) != [f.id for f in findings]:
-        return None
-    if any(
-        v.repeats is not None and not 1 <= v.repeats <= len(left)
-        for v in verdicts.values()
-    ):
-        return None
     result: list[Finding] = []
     for finding in findings:
         verdict = verdicts[finding.id]
+        while verdict.repeats and verdict.repeats.review == "this":
+            verdict = verdicts[verdict.repeats.number]
+        update: dict[str, object]
         if verdict.repeats is None:
             update = {"kind": verdict.kind, "reason": verdict.reason}
         else:
             # It stays without a fix for the same reason as the first time
-            earlier = left[verdict.repeats - 1]
+            earlier = left[verdict.repeats.number - 1]
             update = {
                 "kind": earlier.kind,
                 "reason": earlier.reason,
@@ -159,6 +210,8 @@ def classified(
                 "tried": earlier.tried,
                 "repeated": True,
             }
+        if verdict.id != finding.id:
+            update["repeats"] = verdict.id
         result.append(finding.model_copy(update=update))
     return result
 
@@ -331,7 +384,7 @@ class Factory:
         reports = {r.id: r for r in answer.value.reproductions}
         findings = [
             f.model_copy(update={"reproduced": r.reproduced, "tried": r.tried})
-            if f.for_worker and f.unchecked and (r := reports.get(f.id))
+            if f.for_worker and f.unchecked and (r := reports.get(f.repeats or f.id))
             else f
             for f in state.findings
         ]
@@ -490,18 +543,23 @@ class Factory:
         )
         detail = sections(findings=findings_text(findings) or "No findings.")
         self.add_step(state, "Reviewer", "Review received", detail, state.pr_url)
-        return {"findings": [f.model_dump() for f in findings]}
+        return {
+            "findings": [f.model_dump() for f in findings],
+            "reviews": state.reviews + 1,
+        }
 
     def classify(self, state: State) -> Update:
         log("Reviewer: classifying the review")
-        ids = [f.id for f in state.findings]
         diff = self.run_branch(state).staged_diff()
-        note, cost = "", 0.0
+        note, problems, cost = "", "", 0.0
         for _ in range(ANSWER_ATTEMPTS):
             answer = self.roles.reviewer_verdicts(state, diff, note)
             cost += answer.cost_usd
-            findings = classified(state.findings, state.left, answer.value)
-            if findings is not None:
+            problems = verdict_problems(
+                state.findings, state.left, answer.value, first=state.first_review
+            )
+            if not problems:
+                findings = classified(state.findings, state.left, answer.value)
                 detail = sections(findings=findings_text(findings))
                 title = "Review classified"
                 self.add_step(state, "Reviewer", title, detail, state.pr_url)
@@ -509,17 +567,18 @@ class Factory:
                     "findings": [f.model_dump() for f in findings],
                     "cost_usd": cost,
                 }
-            note = (
-                f"Classify exactly these findings, each one once: {ids}. "
-                "`repeats` is the number of an earlier finding, or empty."
-            )
-        raise FactoryError("The reviewer did not classify every finding.")
+            refused = answer.value.model_dump_json(indent=2)
+            detail = sections(reason=problems, refused_answer=refused)
+            title = "Classification refused"
+            self.add_step(state, "Reviewer", title, detail, state.pr_url)
+            note = f"Your last answer was refused. {problems}"
+        raise FactoryError(f"The reviewer did not classify every finding. {problems}")
 
     def apply_review(self, state: State) -> Update:
         """Answers the findings that the worker does not get."""
         others = [f for f in state.findings if not f.for_worker]
         self.note_on_pr(state, others)
-        new = [f for f in others if not f.repeated]
+        new = [f for f in others if not f.repeated and f.repeats is None]
         # Last, so that a repeated step does not ask for a ticket twice
         for finding in new:
             if finding.kind in TICKET_KINDS:
@@ -550,7 +609,9 @@ class Factory:
         """Answers what the worker got, once its fix is pushed."""
         worked = [f for f in state.findings if f.for_worker]
         self.note_on_pr(state, worked, state.head)
-        not_reproduced = [f for f in worked if f.reproduced is False]
+        not_reproduced = [
+            f for f in worked if f.reproduced is False and f.repeats is None
+        ]
         return {"left": [f.model_dump() for f in [*state.left, *not_reproduced]]}
 
     def finish(self, state: State) -> Update:

@@ -20,7 +20,7 @@ from factory.errors import FactoryError
 from factory.git import Comment
 from factory.graph import pull_request_body
 from factory.journal import Journal
-from factory.models import Kind, Reproduction, Review, Verdict
+from factory.models import Kind, Reproduction, Review, Verdict, Verdicts
 from factory.review import (
     guide_findings,
     pr_agent_workflows,
@@ -727,7 +727,7 @@ def test_every_finding_needs_a_class(root: Path, make_runs: MakeRuns) -> None:
 
 def test_an_unknown_class_is_refused() -> None:
     with pytest.raises(ValidationError):
-        Verdict.model_validate({"id": 1, "kind": "minor", "reason": "Why"})
+        Verdict.model_validate({"id": 1, "kind": "trivial", "reason": "Why"})
 
 
 @pytest.mark.parametrize("stage", ["blocked", "stopped", "push"])
@@ -790,3 +790,255 @@ def test_the_table_of_suggestions_is_read() -> None:
     body = f"## PR Code Suggestions ✨\n{entry.format('One')}{entry.format('Two')}"
     old = f"#### Previous suggestions\n{entry.format('Old')}"
     assert table_findings(body + old) == ["One\n\n**Fix it**", "Two\n\n**Fix it**"]
+
+
+def with_facts(
+    root: Path, make_runs: MakeRuns, agent: FakeAgent
+) -> tuple[Runs, list[Mapping[str, object]]]:
+    facts: list[Mapping[str, object]] = []
+    runs = make_runs(agent)
+    journal = Journal(root / "journal.sqlite", facts.append)
+    return Runs(replace(runs.factory, journal=journal), runs.checkpointer), facts
+
+
+def fixing_agent(*verdicts: Verdicts) -> FakeAgent:
+    """An agent whose first fix passes."""
+    return FakeAgent(
+        texts=["ok 1", "ok 2"],
+        reviews=[make_review(), make_review()],
+        verdicts=list(verdicts),
+    )
+
+
+# The same problem in the main review and on its line
+TWICE: dict[str, object] = {"guide": guide("Race"), "inline": ["Race"]}
+
+
+def test_a_finding_twice_in_a_review_is_fixed_once(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, TWICE, CLEAN)
+    agent = fixing_agent(make_verdicts("correct", "style", same={2: 1}))
+    result = deliver(make_runs(agent))
+
+    assert result["status"] == "delivered"
+    worker = prompts_of(agent, "worker")[1]
+    assert "<finding id=1>" in worker
+    assert "<finding id=2" not in worker
+    head = git(root / "app.git", "rev-parse", "feature/dev-1")
+    assert replies(root) == [f"🤖 Fixed in {head}."]
+    [note] = posted(root)
+    assert note.startswith(f"🤖 Fixed in {head}.")
+    assert json.loads((root / "resolved.json").read_text()) == ["T100"]
+
+
+def test_a_finding_twice_for_a_ticket_asks_for_one(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, TWICE)
+    agent = FakeAgent(verdicts=[make_verdicts("correct", "architecture", same={1: 2})])
+    runs, facts = with_facts(root, make_runs, agent)
+
+    assert deliver(runs)["status"] == "delivered"
+    assert agent.count("worker") == 1
+    [ticket] = [fact for fact in facts if fact["fact"] == "new_ticket"]
+    assert ticket["reason"] == "Reason 2"
+    [reply] = replies(root)
+    [note] = posted(root)
+    assert "new ticket" in reply
+    assert note.startswith(reply)
+    assert not (root / "resolved.json").exists()
+
+
+def test_a_finding_twice_shares_what_the_worker_found(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, TWICE)
+    agent = FakeAgent(
+        texts=["ok", "ok"],
+        verdicts=[make_verdicts("unconfirmed", "correct", same={2: 1})],
+        reports=[[], [NOT_REPRODUCED]],
+    )
+    runs = make_runs(agent)
+
+    assert deliver(runs)["status"] == "delivered"
+    [reply] = replies(root)
+    [note] = posted(root)
+    assert "not reproduced" in reply
+    assert note.startswith(reply)
+    assert [f.id for f in runs.state("DEV-1").left] == [1]
+
+
+def answer_with(*ids: int) -> Verdicts:
+    return Verdicts(
+        verdicts=[Verdict(id=number, kind="false", reason="Why") for number in ids]
+    )
+
+
+CYCLE = "points to itself or forms a cycle"
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (answer_with(1), "without a verdict: [2]."),
+        (answer_with(1, 2, 2), "more than one verdict: [2]."),
+        (answer_with(1, 2, 7), "findings that do not exist: [7]."),
+        (
+            make_verdicts("false", "false", same={2: 7}),
+            "a number that does not exist: [2].",
+        ),
+        (
+            make_verdicts("false", "false", repeats={2: 1}),
+            "a number that does not exist: [2].",
+        ),
+        (make_verdicts("false", "false", same={2: 2}), f"{CYCLE}: [2]."),
+        (make_verdicts("false", "false", same={1: 2, 2: 1}), f"{CYCLE}: [1, 2]."),
+        (make_verdicts("false", "minor"), "`minor` in the first review: [2]."),
+    ],
+)
+def test_an_invalid_classification_is_kept_and_explained(
+    root: Path, make_runs: MakeRuns, answer: Verdicts, reason: str
+) -> None:
+    set_reviews(root, {"guide": guide("Bug", "Leak")})
+    agent = FakeAgent(verdicts=[answer, answer])
+    runs = make_runs(agent)
+    with pytest.raises(FactoryError, match="did not classify") as error:
+        deliver(runs)
+
+    assert reason in str(error.value)
+    second = prompts_of(agent, "reviewer")[-1]
+    assert "Your last answer was refused." in second
+    assert reason in second
+    runs.keep_log("DEV-1", "stopped")
+    log = json.loads((root / "DEV-1-factory-log.json").read_text())
+    refused = [s for s in log["steps"] if s["title"] == "Classification refused"]
+    assert len(refused) == 2
+    detail = {part["label"]: part["text"] for part in refused[0]["detail"]}
+    assert reason in detail["Reason"]
+    assert json.loads(detail["Refused answer"]) == answer.model_dump()
+
+    agent.verdicts = [make_verdicts("false", "false")]
+    assert runs.retry("DEV-1")["status"] == "delivered"
+
+
+def test_a_later_review_with_only_minor_findings_ends_the_run(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    first: dict[str, object] = {"guide": guide(), "inline": ["Race"]}
+    second: dict[str, object] = {"guide": guide("Naming"), "inline": ["Wording"]}
+    set_reviews(root, first, second)
+    agent = fixing_agent(
+        make_verdicts("correct"), make_verdicts("minor", "correct", same={2: 1})
+    )
+    runs, facts = with_facts(root, make_runs, agent)
+    result = deliver(runs)
+
+    assert result["status"] == "delivered"
+    assert result["iterations"] == 2
+    assert agent.count("worker") == 2
+    assert fix_commits(root) == "2"
+    assert "new_ticket" not in [fact["fact"] for fact in facts]
+    minor = (
+        "🤖 Review finding is right, but not fixed: it is minor.\n\n**Why:** Reason 1"
+    )
+    assert replies(root)[-1] == minor
+    assert posted(root)[-1].startswith(f"{minor}\n\n---\n\n")
+    assert "About Naming" in posted(root)[-1]
+    # Only the thread of the fixed finding
+    assert json.loads((root / "resolved.json").read_text()) == ["T100"]
+
+
+def test_a_later_review_still_fixes_bugs(root: Path, make_runs: MakeRuns) -> None:
+    set_reviews(root, ONE, {"guide": guide("Naming", "Leak")}, {"guide": guide("Same")})
+    agent = FakeAgent(
+        texts=["ok 1", "ok 2", "ok 3"],
+        reviews=[make_review(), make_review(), make_review()],
+        verdicts=[
+            make_verdicts("correct"),
+            make_verdicts("minor", "correct"),
+            make_verdicts("correct", repeats={1: 1}),
+        ],
+    )
+    result = deliver(make_runs(agent))
+
+    assert result["status"] == "delivered"
+    assert result["iterations"] == 3
+    worker = prompts_of(agent, "worker")[2]
+    assert "About Leak" in worker
+    assert "About Naming" not in worker
+    # The finding that repeats the minor one gets its answer
+    [first, again] = [note for note in posted(root) if "it is minor" in note]
+    assert again.split("---")[0] == first.split("---")[0]
+    assert "About Same" in again
+
+
+@pytest.mark.parametrize("kind", ["architecture", "preexisting"])
+def test_a_later_review_still_asks_for_tickets(
+    root: Path, make_runs: MakeRuns, kind: Kind
+) -> None:
+    set_reviews(root, ONE, {"guide": guide("Leak")})
+    agent = fixing_agent(make_verdicts("correct"), make_verdicts(kind))
+    runs, facts = with_facts(root, make_runs, agent)
+
+    assert deliver(runs)["status"] == "delivered"
+    [ticket] = [fact for fact in facts if fact["fact"] == "new_ticket"]
+    assert ticket["kind"] == kind
+
+
+def test_the_prompt_limits_the_fixes_after_the_first_review(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE, {"guide": guide("Naming")})
+    agent = fixing_agent(make_verdicts("correct"), make_verdicts("minor"))
+    deliver(make_runs(agent))
+    first, second = [
+        " ".join(prompt.split())
+        for prompt in prompts_of(agent, "reviewer")
+        if "Classify each one." in prompt
+    ]
+
+    assert "A right finding is fixed however minor it is." in first
+    assert "`minor`" not in first
+    assert "however minor" not in second
+    assert "- `minor`: it is right, but it is not fixed." in second
+    assert (
+        "only bugs, security problems and criteria of the spec that are not met "
+        "are fixed. Any other finding that is right is `minor`." in second
+    )
+    assert "That limit also holds for `changes_spec` and `unconfirmed`." in second
+    assert (
+        "Use `architecture` and `preexisting` only for bugs, security problems "
+        "and unmet criteria" in second
+    )
+    assert "or that was there before the pull request, is `minor`." in second
+
+
+def test_a_retried_classification_keeps_the_number_of_the_review(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, ONE, ONE)
+    wrong = answer_with(7)
+    agent = fixing_agent(make_verdicts("correct"), wrong, wrong, make_verdicts("minor"))
+    runs = make_runs(agent)
+    with pytest.raises(FactoryError, match="did not classify"):
+        deliver(runs)
+
+    assert runs.retry("DEV-1")["status"] == "delivered"
+    assert runs.state("DEV-1").reviews == 2
+
+
+def test_a_retried_wait_keeps_the_number_of_the_review(
+    root: Path, make_runs: MakeRuns
+) -> None:
+    set_reviews(root, {"conclusion": "failure"})
+    agent = FakeAgent(verdicts=[make_verdicts("minor")] * 2)
+    runs = make_runs(agent)
+    with pytest.raises(FactoryError, match="review failed"):
+        deliver(runs)
+
+    # The review that arrives at last is still the first one
+    set_reviews(root, ONE)
+    with pytest.raises(FactoryError, match="`minor` in the first review"):
+        runs.retry("DEV-1")
+    assert runs.state("DEV-1").reviews == 1

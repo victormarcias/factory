@@ -126,11 +126,16 @@ effort is `low`. [Review models](docs/review-models.md) compares the models that
 can write the review.
 
 The reviewer classifies each finding of the review and says why, by the spec,
-the code and the rules of the user and of the repo:
+the code and the rules of the user and of the repo.
+
+In the first review, every right finding is fixed. From the second one on, only
+bugs, security problems and criteria of the spec that are not met are fixed.
+Any other right finding is minor.
 
 | Finding                        | What happens                     |
 | ------------------------------ | -------------------------------- |
 | Right                          | The worker fixes it              |
+| Right, but minor               | It is not fixed                  |
 | Right, but changes the spec    | Goes back to the analyst         |
 | Right, but asks a new decision | Goes to a new ticket             |
 | Right, but older than the PR   | Goes to a new ticket             |
@@ -141,6 +146,10 @@ the code and the rules of the user and of the repo:
 A new decision is one of architecture. To reproduce a finding, the worker
 writes a test, and fixes it if the test fails.
 
+- From the second review on, a finding goes back to the analyst, to a new ticket
+  or to be reproduced only when it is a bug, a security problem or an unmet
+  criterion. A minor one that asks for a new decision or is older than the PR is
+  minor. A minor finding takes no iteration and opens no ticket.
 - A finding that changes the spec starts an iteration at the analyst, who
   updates the spec for the same pull request. The run pauses for the user only
   when the new spec has open questions or new commands.
@@ -156,6 +165,9 @@ writes a test, and fixes it if the test fails.
   creates the ticket, related to the one of the run.
 - From the second review on, a finding that repeats one left without a fix gets
   the same answer.
+- Findings of one review about the same problem are attended once: the worker
+  gets it once, at most one ticket is asked for, and each finding gets the same
+  answer.
 - Abandoning leaves the pull request open and stashes the unfinished fix.
 
 Each finding is answered in its own thread. One without a thread, from the main
@@ -165,6 +177,7 @@ review, is answered in a new comment that quotes it.
 | ------------------ | ------------------------------- | -------- |
 | Fixed              | The commit that fixes it        | Resolved |
 | Discarded          | Why                             | Open     |
+| Minor              | That it is right, and why not   | Open     |
 | For a ticket       | Why it is not fixed here        | Open     |
 | Not reproduced     | What was tried                  | Open     |
 | No iterations left | That it is unfixed or unchecked | Open     |

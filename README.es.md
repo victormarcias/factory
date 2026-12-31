@@ -32,7 +32,8 @@ Convierte un ticket en un pull request revisado, con tres agentes.
 5. El reviewer compara el diff con cada criterio, y rechaza los tests
    debilitados. También elige el esfuerzo de la review de PR Agent.
 6. El cambio se commitea, se pushea y se abre como pull request. La factory
-   espera su review y corrige los hallazgos.
+   espera su review, atiende cada hallazgo y espera la review de cada
+   corrección, hasta que no queda nada por corregir.
 7. Ready for Approval: el usuario revisa el pull request y lo mergea.
 
 El trabajo abandonado va a un stash de Git.
@@ -80,16 +81,28 @@ ocupado frena la corrida antes de que empiece nada.
 El servidor acepta respuestas solo de su propia página y de la línea de
 comandos.
 
+## Logs
+
+Una corrida que termina como `delivered`, `unresolved` o `abandoned` deja su log
+en `data/<ticket>-factory-log.json`: el estado que muestra la página, con un
+número de versión. Una corrida que se cortó sin log lo recibe cuando el ticket
+arranca de nuevo. Un log que sigue ahí de una corrida anterior se renombra a
+`<ticket>-<number>-factory-log.json`.
+
+`/factory` adjunta el log al ticket cuando termina la corrida, como un adjunto
+nuevo, y borra la copia local una vez adjuntado. Un log que queda en `data/`
+está pendiente, y el siguiente `/factory <ticket>` lo sube.
+
 ## Límite de iteraciones
 
 Una iteración es una pasada del flujo: worker, checks, reviewer y, con un pull
 request abierto, su review. Una corrida tiene 5 como máximo, de principio a fin.
 Los checks fallidos, un rechazo del reviewer y los hallazgos de la review a
-corregir empiezan la siguiente. Un worker bloqueado que sigue y un paso
-reintentado quedan en la misma iteración.
+corregir o comprobar empiezan la siguiente. Un worker bloqueado que sigue y un
+paso reintentado quedan en la misma iteración.
 
-Sin iteraciones disponibles, la corrida termina como `unresolved`, con el
-motivo. No pregunta nada, y el repo vuelve a la rama base.
+Con algo pendiente y sin iteraciones disponibles, la corrida termina como
+`unresolved`, con el motivo. No pregunta nada, y el repo vuelve a la rama base.
 
 - Sin un pull request, el trabajo se commitea, se pushea y se abre como un draft
   que dice qué falta. El trabajo que rechaza el hook de commit, o que tiene
@@ -97,8 +110,8 @@ motivo. No pregunta nada, y el repo vuelve a la rama base.
   corrida sin cambios.
 - Con un pull request, la corrección sin terminar va a un stash de Git, y el
   pull request queda como estaba.
-- Con hallazgos de la review a corregir, cada uno se anota en el pull request
-  como no corregido.
+- Con hallazgos de la review a corregir o comprobar, cada uno se responde en el
+  pull request como sin corregir o sin comprobar.
 
 ## Review
 
@@ -113,25 +126,63 @@ en `config.reasoning_effort`, como hace
 `low`. [Review models](docs/review-models.md) compara los modelos que pueden
 escribir la review.
 
-El reviewer puntúa cada hallazgo de la review del 1 al 10:
+El reviewer clasifica cada hallazgo de la review y dice por qué, según la spec,
+el código y las reglas del usuario y del repo.
 
-| Hallazgo                | Qué pasa                    |
-| ----------------------- | --------------------------- |
-| 5 o más                 | El worker lo corrige        |
-| Menos de 5              | Se anota en el pull request |
-| 5 o más, cambia la spec | Vuelve al analyst           |
+En la primera review se corrige todo hallazgo correcto. Desde la segunda, solo
+se corrigen los bugs, los problemas de seguridad y los criterios de la spec que
+no se cumplen. Cualquier otro hallazgo correcto es menor.
 
-- La nota en el pull request dice por qué no se corrigió el hallazgo. Un
-  hallazgo sobre una línea se responde en su propio thread, y cualquier otro en
-  un comentario nuevo.
+| Hallazgo                         | Qué pasa                       |
+| -------------------------------- | ------------------------------ |
+| Correcto                         | El worker lo corrige           |
+| Correcto, pero menor             | No se corrige                  |
+| Correcto, pero cambia la spec    | Vuelve al analyst              |
+| Correcto, pero pide una decisión | Va a un ticket nuevo           |
+| Correcto, pero es anterior al PR | Va a un ticket nuevo           |
+| Estilo que ninguna regla pide    | Se descarta                    |
+| Falso                            | Se descarta                    |
+| No se puede saber leyendo        | El worker intenta reproducirlo |
+
+Una decisión nueva es una de arquitectura. Para reproducir un hallazgo, el
+worker escribe un test, y lo corrige si el test falla.
+
+- Desde la segunda review, un hallazgo vuelve al analyst, va a un ticket nuevo o
+  se intenta reproducir solo cuando es un bug, un problema de seguridad o un
+  criterio que no se cumple. Uno menor que pide una decisión nueva o es anterior
+  al PR es menor. Un hallazgo menor no gasta iteraciones ni abre un ticket.
 - Un hallazgo que cambia la spec empieza una iteración en el analyst, que
   actualiza la spec para el mismo pull request. La corrida se pausa por el
   usuario solo cuando la spec nueva tiene preguntas abiertas o comandos nuevos.
+- Un test que reproduce un hallazgo se queda con su corrección. Uno que pasa se
+  borra. Cuando no se reproduce ningún hallazgo y no hay nada más que corregir,
+  la corrida termina sin un commit nuevo.
 - Una corrección pasa por los checks y el reviewer, y se pushea al mismo pull
-  request. Sus iteraciones cuentan para el límite de la corrida.
-- La corrida termina después de la corrección, sin esperar otra review.
+  request. La corrida espera la review del commit nuevo y la atiende como la
+  primera.
+- La corrida termina como `delivered` cuando la última review no deja nada que
+  corregir o comprobar.
+- Un hallazgo para un ticket es un hecho `new_ticket`, y la corrida sigue.
+  `/factory` crea el ticket, relacionado con el de la corrida.
+- Desde la segunda review, un hallazgo que repite uno que quedó sin corregir
+  recibe la misma respuesta.
+- Los hallazgos de una review sobre el mismo problema se atienden una sola vez:
+  el worker lo recibe una vez, se pide un ticket como máximo y cada hallazgo
+  recibe la misma respuesta.
 - Abandonar deja abierto el pull request y guarda en un stash la corrección sin
   terminar.
+
+Cada hallazgo se responde en su propio thread. Uno sin thread, de la review
+principal, se responde en un comentario nuevo que lo cita.
+
+| Hallazgo        | Respuesta                                | Thread   |
+| --------------- | ---------------------------------------- | -------- |
+| Corregido       | El commit que lo corrige                 | Resuelto |
+| Descartado      | Por qué                                  | Abierto  |
+| Menor           | Que es correcto, y por qué no se corrige | Abierto  |
+| Para un ticket  | Por qué no se corrige acá                | Abierto  |
+| No reproducido  | Qué se probó                             | Abierto  |
+| Sin iteraciones | Que queda sin corregir o sin comprobar   | Abierto  |
 
 ## Modos
 
@@ -195,8 +246,9 @@ uv run factory log DEV-12 --file DEV-12-factory-log.json
 ```
 
 `stdout` tiene una línea JSON por cada hecho de la corrida, a medida que pasa:
-spec escrita, spec aprobada, freno, decisión, pull request y el motivo de cada
-iteración rechazada. La última línea es el resultado. El progreso va a `stderr`.
+spec escrita, spec aprobada, freno, decisión, pull request, ticket nuevo y el
+motivo de cada iteración rechazada. La última línea es el resultado. El progreso
+va a `stderr`.
 
 `list_price_usd` es lo que costarían las llamadas a los agentes al precio de
 lista de la API.

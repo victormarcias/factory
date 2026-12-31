@@ -59,6 +59,7 @@ class Roles:
                 state.findings,
                 state.left,
                 note,
+                first=state.first_review,
             ),
             Verdicts,
             model=self.settings.models.reviewer,
