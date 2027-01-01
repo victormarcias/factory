@@ -29,12 +29,13 @@ Convierte un ticket en un pull request revisado, con tres agentes.
 4. Los checks corren los comandos de la spec, los que GitHub va a correr en el
    pull request y el hook de commit. Una falla vuelve al worker sin llamar al
    reviewer.
-5. El reviewer compara el diff con cada criterio, y rechaza los tests
-   debilitados. También elige el esfuerzo de la review de PR Agent.
-6. El cambio se commitea, se pushea y se abre como pull request. La factory
-   espera su review, atiende cada hallazgo y espera la review de cada
-   corrección, hasta que no queda nada por corregir.
-7. Ready for Approval: el usuario revisa el pull request y lo mergea.
+5. Pre-Review: el reviewer le da una ojeada rápida al diff, solo por problemas
+   graves. Uno vuelve al worker.
+6. El cambio se commitea, se pushea y se abre como pull request.
+7. Code Review: la factory espera la review del pull request, atiende cada
+   hallazgo y pushea la corrección, en 2 vueltas como máximo. La segunda vuelta
+   solo verifica.
+8. Ready for Approval: el usuario revisa el pull request y lo mergea.
 
 El trabajo abandonado va a un stash de Git.
 
@@ -58,11 +59,13 @@ ocupado frena la corrida antes de que empiece nada.
 
 - El encabezado muestra el ticket, con un link a él, el título de la spec y un
   resumen de una oración.
-- Las etapas Spec, Worker, Checks, Reviewer y Ready for Approval filtran los
-  pasos. En la última, el pull request espera al usuario, con links a él y al
-  ticket. Cada paso tiene su hora. Los que tienen detalle se abren para
-  mostrarlo: la spec, los archivos que tocó una iteración, por qué empezó y qué
-  cambió en ella.
+- Las etapas Spec, Worker, Checks, Pre-Review, Code Review y Ready for Approval
+  filtran los pasos. Pre-Review dice `local`, y Code Review `GitHub`. En la
+  última, el pull request espera al usuario, con links a él y al ticket. Cada
+  paso tiene su hora. Los que tienen detalle se abren para mostrarlo: la spec,
+  los archivos que tocó una iteración, por qué empezó y qué cambió en ella.
+- Cada review de Code Review dice su vuelta, como en `Review 1 of 2`. Sus pasos,
+  y los de Pre-Review, muestran qué revisa la review.
 - Al lado del estado, el encabezado muestra la iteración de la corrida, como en
   `delivered · 2 of 5 iterations`.
 - Una línea con el texto `Iteration <n>` separa los pasos de cada iteración de
@@ -95,11 +98,11 @@ está pendiente, y el siguiente `/factory <ticket>` lo sube.
 
 ## Límite de iteraciones
 
-Una iteración es una pasada del flujo: worker, checks, reviewer y, con un pull
-request abierto, su review. Una corrida tiene 5 como máximo, de principio a fin.
-Los checks fallidos, un rechazo del reviewer y los hallazgos de la review a
-corregir o comprobar empiezan la siguiente. Un worker bloqueado que sigue y un
-paso reintentado quedan en la misma iteración.
+Una iteración es una pasada del flujo: worker, checks, Pre-Review y, con un pull
+request abierto, Code Review. Una corrida tiene 5 como máximo, de principio a
+fin. Los checks fallidos, un rechazo de la Pre-Review y los hallazgos de la
+review a corregir o comprobar empiezan la siguiente. Un worker bloqueado que
+sigue y un paso reintentado quedan en la misma iteración.
 
 Con algo pendiente y sin iteraciones disponibles, la corrida termina como
 `unresolved`, con el motivo. No pregunta nada, y el repo vuelve a la rama base.
@@ -113,18 +116,32 @@ Con algo pendiente y sin iteraciones disponibles, la corrida termina como
 - Con hallazgos de la review a corregir o comprobar, cada uno se responde en el
   pull request como sin corregir o sin comprobar.
 
-## Review
+## Pre-Review
+
+Antes de abrir el pull request, y antes de pushear cada corrección, el reviewer
+mira el diff con esfuerzo bajo. Un problema grave es un criterio de la spec que
+no se cumple, un test debilitado o un bug que rompe algo. Con alguno, el cambio
+vuelve al worker; sin ninguno, sigue.
+
+## Code Review
 
 En un repo donde un workflow de `.github/workflows/` usa `pr-agent`, la corrida
 espera hasta 15 minutos la review del pull request. Una review que falla o que
 no llega frena la corrida, y `retry` vuelve a esperar.
 
-El esfuerzo que eligió el reviewer, `low` o `high`, va en la descripción del
-pull request como `Review effort: <effort>`. El workflow se lo pasa a PR Agent
-en `config.reasoning_effort`, como hace
-[pr_agent.yml](.github/workflows/pr_agent.yml). Sin esa línea, el esfuerzo es
-`low`. [Review models](docs/review-models.md) compara los modelos que pueden
-escribir la review.
+Una vuelta es una review, su corrección, los checks, la Pre-Review y el push.
+Una corrida atiende `max_review_rounds` vueltas como máximo, 2 por defecto. La
+primera review mira todo el cambio. En cada push,
+[el workflow](.github/workflows/pr_agent.yml) le pide a PR Agent que diga si los
+hallazgos anteriores se corrigieron, y que reporte como nuevos solo los bugs que
+metió la corrección.
+
+El esfuerzo de la review es `low`. Para pedir `high`, se agrega la label
+`Review effort: high` al ticket antes de `/factory`, o se pasa
+`--review-effort high` a `start`. La descripción del pull request lleva entonces
+la línea `Review effort: high`, que el workflow le pasa a PR Agent en
+`config.reasoning_effort`. [Review models](docs/review-models.md) compara los
+modelos que pueden escribir la review.
 
 El reviewer clasifica cada hallazgo de la review y dice por qué, según la spec,
 el código y las reglas del usuario y del repo.
@@ -157,11 +174,12 @@ worker escribe un test, y lo corrige si el test falla.
 - Un test que reproduce un hallazgo se queda con su corrección. Uno que pasa se
   borra. Cuando no se reproduce ningún hallazgo y no hay nada más que corregir,
   la corrida termina sin un commit nuevo.
-- Una corrección pasa por los checks y el reviewer, y se pushea al mismo pull
-  request. La corrida espera la review del commit nuevo y la atiende como la
-  primera.
-- La corrida termina como `delivered` cuando la última review no deja nada que
-  corregir o comprobar.
+- Una corrección pasa por los checks y la Pre-Review, y se pushea al mismo pull
+  request. Mientras quedan vueltas, la corrida espera la review del commit
+  nuevo.
+- La corrida termina como `delivered` cuando una review no deja nada que
+  corregir o comprobar, o una vez que la corrección de la última vuelta está
+  pusheada y sus hallazgos respondidos. No espera otra review.
 - Un hallazgo para un ticket es un hecho `new_ticket`, y la corrida sigue.
   `/factory` crea el ticket, relacionado con el de la corrida.
 - Desde la segunda review, un hallazgo que repite uno que quedó sin corregir

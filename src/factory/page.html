@@ -20,6 +20,8 @@
         --client-bg: #e8f4dd;
         --logic: #4f46c8;
         --logic-bg: #ebeafd;
+        --review: #1565c0;
+        --review-bg: #e2effd;
         --out: #b0306a;
         --out-bg: #fbe6ef;
       }
@@ -39,6 +41,8 @@
           --client-bg: #1c2b12;
           --logic: #a5a0ff;
           --logic-bg: #1f1d3a;
+          --review: #62b0ff;
+          --review-bg: #10243b;
           --out: #ff8fc0;
           --out-bg: #33182a;
         }
@@ -87,6 +91,10 @@
         --c: var(--client);
         --c-bg: var(--client-bg);
       }
+      .review {
+        --c: var(--review);
+        --c-bg: var(--review-bg);
+      }
       .out {
         --c: var(--out);
         --c-bg: var(--out-bg);
@@ -97,7 +105,7 @@
         margin: 24px 0 28px;
       }
       .stage {
-        flex: 1;
+        flex: auto;
         height: 58px;
         border-radius: 10px;
         border: 1px solid var(--c);
@@ -109,6 +117,15 @@
           sans-serif;
         cursor: pointer;
         opacity: 0.4;
+        white-space: nowrap;
+      }
+      .stage.out {
+        width: min-content;
+        white-space: normal;
+      }
+      .stage small {
+        display: block;
+        font-size: 12px;
       }
       .stage.done {
         opacity: 1;
@@ -308,9 +325,12 @@
         ["Spec", "in"],
         ["Worker", "logic"],
         ["Checks", "data"],
-        ["Reviewer", "client"],
+        ["Pre-Review", "client", "local"],
+        ["Code Review", "review", "GitHub"],
         ["Ready for Approval", "out"],
       ];
+      // Older logs have one stage for both reviews, told apart by the title
+      const OLD_VERDICTS = ["Change approved", "Change rejected"];
       const byId = (id) => document.getElementById(id);
       let state = null;
       let key = null;
@@ -326,6 +346,11 @@
 
       function save() {
         localStorage.setItem(key, JSON.stringify(view));
+      }
+
+      function stageOf(stage, title) {
+        if (stage !== "Reviewer") return stage;
+        return OLD_VERDICTS.includes(title) ? "Pre-Review" : "Code Review";
       }
 
       function filterSteps() {
@@ -345,15 +370,17 @@
         for (const button of byId("stages").querySelectorAll("button")) {
           button.classList.toggle(
             "selected",
-            button.textContent === view.stage,
+            button.dataset.stage === view.stage,
           );
         }
       }
 
       function drawStages() {
-        STAGES.forEach(([name, type], index) => {
+        STAGES.forEach(([name, type, place], index) => {
           if (index) byId("stages").append(element("div", "", "arrow"));
           const button = element("button", name, "stage " + type);
+          button.dataset.stage = name;
+          if (place) button.append(element("small", place));
           button.onclick = () => {
             view.stage = view.stage === name ? "" : name;
             save();
@@ -365,7 +392,8 @@
 
       function markStages() {
         // The last step is a finished one: the run can be in another stage
-        const current = state.stage || state.steps.at(-1)?.stage;
+        const last = state.steps.at(-1);
+        const current = stageOf(state.stage || last?.stage, last?.title);
         const reached = STAGES.findIndex(([name]) => name === current);
         byId("stages")
           .querySelectorAll("button")
@@ -400,11 +428,12 @@
       }
 
       function drawStep(step) {
-        const type = Object.fromEntries(STAGES)[step.stage];
+        const stage = stageOf(step.stage, step.title);
+        const type = Object.fromEntries(STAGES)[stage];
         // A step without detail has nothing to open
         const opens = step.detail.length > 0;
         const box = element(opens ? "details" : "div", "", "step " + type);
-        box.dataset.stage = step.stage;
+        box.dataset.stage = stage;
         const summary = element(opens ? "summary" : "div", "", "head");
         const time = new Date(step.time * 1000).toLocaleTimeString("en-GB", {
           hour: "2-digit",
@@ -526,6 +555,8 @@
           const saved = JSON.parse(localStorage.getItem(key));
           view = saved || { stage: view.stage, open: [] };
           save();
+          // A saved filter may name a stage that the page does not have
+          if (!STAGES.some(([name]) => name === view.stage)) view.stage = "";
           byId("steps").replaceChildren();
         }
         byId("title").textContent = state.ticket;

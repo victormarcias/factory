@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Literal, TypedDict, cast
 from uuid import uuid4
 
-type Stage = Literal["Spec", "Worker", "Checks", "Reviewer", "Ready for Approval"]
+type Stage = Literal[
+    "Spec", "Worker", "Checks", "Pre-Review", "Code Review", "Ready for Approval"
+]
 
 # Goes up when the content of a log changes its shape
 LOG_VERSION = 1
@@ -25,15 +27,15 @@ STAGES: dict[str, Stage] = {
     "worker": "Worker",
     "ask_user": "Worker",
     "check": "Checks",
-    "reviewer": "Reviewer",
-    "deliver": "Reviewer",
-    "await_review": "Reviewer",
-    "classify": "Reviewer",
-    "apply_review": "Reviewer",
-    "push_fix": "Reviewer",
-    "answer_fixes": "Reviewer",
-    "unresolved": "Reviewer",
-    "abandon": "Reviewer",
+    "pre_review": "Pre-Review",
+    "deliver": "Code Review",
+    "await_review": "Code Review",
+    "classify": "Code Review",
+    "apply_review": "Code Review",
+    "push_fix": "Code Review",
+    "answer_fixes": "Code Review",
+    "unresolved": "Code Review",
+    "abandon": "Code Review",
 }
 
 

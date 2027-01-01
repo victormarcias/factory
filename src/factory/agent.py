@@ -35,8 +35,12 @@ class Agent(Protocol):
         folder: Path,
         repo: Path,
         domains: Sequence[str] | None = None,
+        effort: str = "",
     ) -> Answer[T]:
-        """Without domains the agent only reads. With them it edits and runs."""
+        """Without domains the agent only reads. With them it edits and runs.
+
+        Without an effort, the call has the one of the agent.
+        """
         ...
 
 
@@ -53,12 +57,13 @@ class CliAgent:
         folder: Path,
         repo: Path,
         domains: Sequence[str] | None = None,
+        effort: str = "",
     ) -> Answer[T]:
         try:
             with TemporaryDirectory(prefix="factory-") as name:
                 scratch = Path(name).resolve()
                 result = run(
-                    build_arguments(schema, model, repo, scratch, domains),
+                    build_arguments(schema, model, repo, scratch, domains, effort),
                     folder,
                     text=prompt,
                     timeout=self.timeout,
@@ -77,6 +82,7 @@ def build_arguments(
     repo: Path,
     scratch: Path,
     domains: Sequence[str] | None,
+    effort: str = "",
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
@@ -100,6 +106,7 @@ def build_arguments(
         "--permission-mode=dontAsk",
         "--output-format=json",
         f"--model={model}",
+        *([f"--effort={effort}"] if effort else []),
         f"--tools={','.join(tools)}",
         f"--settings={json.dumps(settings)}",
         f"--add-dir={repo}",

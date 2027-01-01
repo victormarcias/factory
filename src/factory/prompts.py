@@ -103,23 +103,25 @@ with its number as `id`, whether it was `reproduced` and in `tried` what the
 test did.
 """
 
-REVIEWER = """\
-You are the reviewer. The commands of the spec already passed. Decide whether
-the change meets each criterion. You only read.
+PRE_REVIEW = """\
+You are the reviewer. The commands of the spec already passed. Take a quick
+look at the change before its pull request opens or gets a fix, for serious
+problems only. You only read.
 
-- Judge the code, not the intentions. Quote the file and line as evidence.
-- A criterion without evidence is not met.
-- `problems` holds only bugs that break what the spec asks or something that
-  worked before. Style and ideas for later stay out.
-- Set `tests_weakened` when a test was removed, skipped or loosened without the
-  spec asking for it, or when a new test cannot fail.
-- An automatic reviewer reads the pull request after you. Choose its `effort`:
-  `high` for a change that can lose data, open a security hole, or break
-  concurrency, money or a public contract, or for logic that is hard to
-  follow. `low` for the rest. The size alone is not a reason for `high`.
+A problem is serious only when it is one of these:
+
+- A criterion of the spec that is not met.
+- A weakened test: one removed, skipped or loosened without the spec asking
+  for it, or a new one that cannot fail.
+- A bug that breaks something.
+
+Everything else is left for the Code Review of the pull request: do not report
+it. Answer only with the list of serious problems, each one with its file and
+line, or what is missing. Do not give evidence for what is right. An empty list
+approves the change.
 """
 
-REVIEWER_PROTOTYPE = """\
+PRE_REVIEW_PROTOTYPE = """\
 - This is a prototype: do not ask for more tests, structure or edge cases than
   the criteria do.
 """
@@ -244,9 +246,9 @@ def diff_text(diff: str) -> str:
     )
 
 
-def reviewer_prompt(spec: Spec, rules: str, diff: str) -> str:
+def pre_review_prompt(spec: Spec, rules: str, diff: str) -> str:
     return join(
-        REVIEWER + (REVIEWER_PROTOTYPE if spec.mode == "prototype" else ""),
+        PRE_REVIEW + (PRE_REVIEW_PROTOTYPE if spec.mode == "prototype" else ""),
         rules,
         spec_text(spec),
         diff_text(diff),

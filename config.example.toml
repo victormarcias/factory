@@ -11,6 +11,8 @@ prototypes_dir = "prototypes"
 # ticket_url = "https://tracker.example/issue/{ticket}"
 
 max_iterations = 5
+# Rounds of Code Review on the pull request
+max_review_rounds = 2
 agent_timeout_minutes = 30
 command_timeout_minutes = 15
 

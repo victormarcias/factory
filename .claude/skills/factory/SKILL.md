@@ -40,7 +40,8 @@ start.
    `$PROJECTS_ROOT/factory/data/<ticket>.md`, as they are.
 6. Move the ticket to the team's "in progress" state.
 7. Run `start <ticket> --repo <repo> --file <that file>`. Leave `--repo` out
-   for a prototype.
+   for a prototype. With the label `Review effort: high` on the ticket, add
+   `--review-effort high`.
 8. Give the user the URL of the page, printed after `Dashboard:`, as soon as it
    appears.
 9. Follow the output of the process. The `spec_written` fact goes to "The spec".
@@ -77,11 +78,15 @@ the chat with the URL of the page.
 
 ## Reviews
 
-The factory attends the review of the pull request, and the one of each fix it
-pushes, until nothing is left to fix or the iterations run out. It classifies
-the findings, answers them in their threads and resolves the fixed ones. One
-that changes the spec sends it back to the analyst: with a new `spec_written`
-fact, follow "The spec" again.
+The Pre-Review runs locally before each push and only looks for serious
+problems. The Code Review runs on GitHub, for 2 rounds at most by default: the
+first one reads the whole change, and the second one only verifies the fixes.
+The run ends when a review leaves nothing to fix, when the fix of the last round
+is pushed or when the iterations run out.
+
+The factory classifies the findings of the Code Review, answers them in their
+threads and resolves the fixed ones. One that changes the spec sends it back to
+the analyst: with a new `spec_written` fact, follow "The spec" again.
 
 Each `new_ticket` fact is a finding that the pull request does not fix. Create
 its ticket right away, without asking, while the run goes on:

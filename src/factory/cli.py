@@ -33,6 +33,12 @@ def parser() -> argparse.ArgumentParser:
     start.add_argument(
         "--file", type=Path, help="text of the ticket; standard input by default"
     )
+    start.add_argument(
+        "--review-effort",
+        choices=["high"],
+        default="",
+        help="effort of the Code Review; the usual one by default",
+    )
 
     resume = commands.add_parser("resume", help="answer a run that is waiting")
     resume.add_argument("ticket")
@@ -106,7 +112,12 @@ def execute_here(
                     case "start":
                         file: Path | None = options.file
                         text = file.read_text() if file else sys.stdin.read()
-                        return runs.new_run(options.ticket, text, options.repo)
+                        return runs.new_run(
+                            options.ticket,
+                            text,
+                            options.repo,
+                            options.review_effort,
+                        )
                     case "resume":
                         return runs.answer(options.ticket, options.action, options.note)
                     case _:

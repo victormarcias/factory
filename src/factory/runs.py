@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -88,7 +88,13 @@ class Runs:
                 )
             raise
 
-    def new_run(self, ticket: str, request: str, repo: str | None) -> Work:
+    def new_run(
+        self,
+        ticket: str,
+        request: str,
+        repo: str | None,
+        review_effort: Literal["", "high"] = "",
+    ) -> Work:
         snapshot = self.snapshot(ticket)
         if snapshot.next:
             raise FactoryError(f"{ticket} already has a run. Resume it.")
@@ -100,6 +106,7 @@ class Runs:
             ticket=ticket.upper(),
             request=request,
             requested_repo=repo,
+            review_effort=review_effort,
         )
         # The previous run may have been cut before its log was written
         if self.journal.steps(first.ticket):
@@ -196,8 +203,14 @@ class Runs:
             raise FactoryError(f"{ticket} has no failed step.")
         return self.answer(ticket, "retry")
 
-    def start(self, ticket: str, request: str, repo: str | None) -> dict[str, object]:
-        self.new_run(ticket, request, repo)()
+    def start(
+        self,
+        ticket: str,
+        request: str,
+        repo: str | None,
+        review_effort: Literal["", "high"] = "",
+    ) -> dict[str, object]:
+        self.new_run(ticket, request, repo, review_effort)()
         return self.report(ticket)
 
     def resume(self, ticket: str, action: str, note: str = "") -> dict[str, object]:

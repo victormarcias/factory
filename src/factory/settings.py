@@ -28,6 +28,8 @@ class Settings(BaseModel):
     # Address of a ticket in the tracker, with {ticket} where its id goes
     ticket_url: str = ""
     max_iterations: int = Field(default=5, ge=1)
+    # Rounds of Code Review that a run attends
+    max_review_rounds: int = Field(default=2, ge=1)
     agent_timeout_minutes: int = Field(default=30, ge=1)
     command_timeout_minutes: int = Field(default=15, ge=1)
     # What the commands of the worker reach: the registries of npm and Python
