@@ -5,7 +5,7 @@ from pathlib import Path
 
 from factory import prompts
 from factory.agent import Agent, Answer
-from factory.models import Review, Spec, State, Verdicts, WorkerReport
+from factory.models import PreReview, Spec, State, Verdicts, WorkerReport
 from factory.settings import Settings, find_repo
 
 
@@ -84,12 +84,14 @@ class Roles:
             domains=self.settings.allowed_domains,
         )
 
-    def reviewer(self, state: State, diff: str) -> Answer[Review]:
+    def pre_review(self, state: State, diff: str) -> Answer[PreReview]:
         repo, folder = Path(state.repo), state.folder
+        rules = self.rules(repo, folder)
         return self.agent(
-            prompts.reviewer_prompt(state.current_spec, self.rules(repo, folder), diff),
-            Review,
+            prompts.pre_review_prompt(state.current_spec, rules, diff),
+            PreReview,
             model=self.settings.models.reviewer,
             folder=folder,
             repo=repo,
+            effort="low",
         )

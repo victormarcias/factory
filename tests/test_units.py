@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import make_review, make_spec
+from conftest import make_review
 
 from factory.agent import build_arguments, parse_answer
 from factory.checks import invalid_command, run_command
@@ -107,9 +107,16 @@ def test_only_real_env_files_are_secrets() -> None:
     assert secret_files(names) == ["a/.env", ".env.local"]
 
 
-def test_a_review_must_cover_every_criterion() -> None:
-    spec = make_spec(criteria=["one", "two"])
-    assert "did not cover" in review_feedback(make_review(), spec)
+def test_only_an_empty_list_of_problems_approves() -> None:
+    assert review_feedback(make_review()) == ""
+    assert review_feedback(make_review("one", "two")) == "- one\n- two"
+
+
+def test_a_call_sets_its_effort_only_when_asked() -> None:
+    folders = Path("/repo"), Path("/scratch")
+    plain = build_arguments(WorkerReport, "m", *folders, None)
+    assert not any(a.startswith("--effort") for a in plain)
+    assert "--effort=low" in build_arguments(WorkerReport, "m", *folders, None, "low")
 
 
 def test_the_factory_only_pushes_its_own_branches(tmp_path: Path) -> None:
@@ -128,7 +135,16 @@ def test_rules_join_the_shared_and_repo_files(tmp_path: Path) -> None:
         rules(tmp_path, tmp_path, tmp_path / "missing.md")
 
 
+def test_a_config_without_review_rounds_still_loads(tmp_path: Path) -> None:
+    text = (ROOT / "config.example.toml").read_text()
+    old = tmp_path / "config.toml"
+    old.write_text(text.replace("max_review_rounds = 2\n", ""))
+    assert "max_review_rounds" not in old.read_text()
+    assert load_settings(old).max_review_rounds == 2
+
+
 def test_the_example_config_is_valid(tmp_path: Path) -> None:
     assert load_settings(ROOT / "config.example.toml").max_iterations == 5
+    assert "max_review_rounds = 2" in (ROOT / "config.example.toml").read_text()
     with pytest.raises(FactoryError, match=r"config\.example\.toml"):
         load_settings(tmp_path / "config.toml")

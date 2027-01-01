@@ -80,5 +80,5 @@ def test_the_reviewer_never_reads_another_branch(
         spec=make_spec(),
     )
     with pytest.raises(FactoryError, match=WRONG_BRANCH):
-        make_runs(agent).factory.reviewer(state)
+        make_runs(agent).factory.pre_review(state)
     assert agent.calls == []

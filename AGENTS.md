@@ -3,6 +3,10 @@
 Turns a ticket into a pull request with three agents: analyst, worker and
 reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 
+- The stages of a run are Spec, Worker, Checks, Pre-Review, Code Review and
+  Ready for Approval. Pre-Review is the low-effort local look of the reviewer,
+  for serious problems only. Code Review is the review of the pull request on
+  GitHub, for `max_review_rounds` rounds at most; the second one only verifies.
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and
   `cli.py` prints the result as the last JSON line. `review.py` reads the PR
   Agent review.
@@ -24,8 +28,9 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 - `sandbox.py` has the limits of the worker: what it writes, reads and connects
   to. After changing it, run `./run-agent-tests.sh`, which tests them with the
   real agent. No workflow runs it.
-- `graph.py` writes the effort of the review in the pull request, and
-  `.github/workflows/pr_agent.yml` looks for that exact text.
+- `graph.py` writes the `Review effort: high` line of `start --review-effort`
+  in the pull request, and `.github/workflows/pr_agent.yml` looks for that exact
+  text.
 - The agents never get network tools. The worker runs any command inside the
   sandbox, and cannot write in `.git`. A change to their permissions needs the
   user's approval.

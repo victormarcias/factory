@@ -1,4 +1,4 @@
-"""The flow: analyst, user approval, worker, checks, reviewer and delivery."""
+"""The flow: analyst, user approval, worker, checks, Pre-Review and Code Review."""
 
 import sys
 import time
@@ -23,7 +23,7 @@ from factory.models import (
     TICKET_KINDS,
     WORKER_KINDS,
     Finding,
-    Review,
+    PreReview,
     Spec,
     State,
     Verdicts,
@@ -39,6 +39,17 @@ type Graph = CompiledStateGraph[State]
 ANSWER_ATTEMPTS = 2
 # Characters of a diff that the history keeps
 HISTORY_DIFF_LIMIT = 20_000
+
+# What each review looks at, as its steps say
+PRE_REVIEW_CHECKS = (
+    "Serious problems only: a criterion of the spec that is not met, a weakened "
+    "test or a bug that breaks something."
+)
+FIRST_REVIEW_CHECKS = "The whole change of the pull request."
+LATER_REVIEW_CHECKS = (
+    "Whether the findings of the earlier review were fixed, and the bugs that "
+    "the fix introduced."
+)
 
 
 def log(text: str) -> None:
@@ -56,19 +67,9 @@ def spec_problems(spec: Spec, repo: Path, prototypes: Path) -> list[str]:
     return problems
 
 
-def review_feedback(review: Review, spec: Spec) -> str:
+def review_feedback(review: PreReview) -> str:
     """An empty text approves the change."""
-    if len(review.results) != len(spec.criteria):
-        return "The review did not cover every criterion. Check all of them."
-    lines = [
-        f"- Not met: {criterion}\n  {result.evidence}"
-        for criterion, result in zip(spec.criteria, review.results, strict=True)
-        if not result.met
-    ]
-    lines += [f"- Problem: {problem}" for problem in review.problems]
-    if review.tests_weakened:
-        lines.append("- Tests were weakened. Restore them and fix the code.")
-    return "\n".join(lines)
+    return "\n".join(f"- {problem}" for problem in review.problems)
 
 
 def pull_request_body(
@@ -226,6 +227,11 @@ class Factory:
     clock: Callable[[], float] = time.monotonic
 
     # Helpers
+
+    def review_step(self, number: int) -> tuple[str, str]:
+        """What the title of a Code Review step calls it, and what it checks."""
+        label = f"Review {number} of {self.settings.max_review_rounds}"
+        return label, FIRST_REVIEW_CHECKS if number == 1 else LATER_REVIEW_CHECKS
 
     @property
     def roles(self) -> Roles:
@@ -453,21 +459,20 @@ class Factory:
         unchanged = not failure and nothing_to_fix and not branch.staged_files()
         return {"feedback": failure, "unchanged": unchanged}
 
-    def reviewer(self, state: State) -> Update:
-        log("Reviewer: reading the change")
+    def pre_review(self, state: State) -> Update:
+        log("Pre-Review: looking for serious problems")
         diff = self.run_branch(state).staged_diff()
-        answer = self.roles.reviewer(state, diff)
-        review = answer.value
-        feedback = review_feedback(review, state.current_spec)
+        answer = self.roles.pre_review(state, diff)
+        feedback = review_feedback(answer.value)
         self.record_verdict(
-            state, "Reviewer", "Change approved", "Change rejected", feedback
+            state,
+            "Pre-Review",
+            "Change approved",
+            "Change rejected",
+            feedback,
+            what_it_checks=PRE_REVIEW_CHECKS,
         )
-        return {
-            "feedback": feedback,
-            "effort": review.effort,
-            "effort_reason": review.effort_reason,
-            "cost_usd": answer.cost_usd,
-        }
+        return {"feedback": feedback, "cost_usd": answer.cost_usd}
 
     def unresolved(self, state: State) -> Update:
         """The iterations ran out: nothing is asked and nothing is added."""
@@ -481,7 +486,7 @@ class Factory:
             url, blocker = self.open_draft(state, branch)
         self.add_step(
             state,
-            "Reviewer",
+            "Code Review",
             "Iteration limit reached",
             sections(
                 still_missing=state.feedback,
@@ -510,7 +515,9 @@ class Factory:
         if blocker:
             branch.abandon(message, head)
             return "", blocker
-        body = pull_request_body(state.ticket, spec, state.feedback)
+        body = pull_request_body(
+            state.ticket, spec, state.feedback, state.review_effort
+        )
         url = branch.deliver(spec.title, body, draft=True)
         self.journal.fact(state.ticket, "pull_request", url=url, draft=True)
         branch.abandon(message)
@@ -521,17 +528,18 @@ class Factory:
         spec = state.current_spec
         branch = self.run_branch(state)
         reviewed = pr_agent_workflows(Path(state.repo))
-        effort = state.effort if reviewed else ""
+        effort = state.review_effort
         body = pull_request_body(state.ticket, spec, effort=effort)
         url = branch.deliver(spec.title, body)
-        why = f"{effort}: {state.effort_reason}" if effort else ""
-        detail = sections(pull_request=url, review_effort=why)
-        self.add_step(state, "Reviewer", "Pull request opened", detail, url)
+        detail = sections(pull_request=url, review_effort=effort)
+        self.add_step(state, "Code Review", "Pull request opened", detail, url)
         self.journal.fact(state.ticket, "pull_request", url=url, draft=False)
         return {"pr_url": url, "head": branch.head() if reviewed else ""}
 
     def await_review(self, state: State) -> Update:
-        log("Review: waiting for PR Agent")
+        number = state.reviews + 1
+        label, checks = self.review_step(number)
+        log(f"Code Review: waiting for {label.lower()}")
         repo = Path(state.repo)
         findings = wait_for_review(
             Repo(repo),
@@ -541,16 +549,19 @@ class Factory:
             self.sleep,
             self.clock,
         )
-        detail = sections(findings=findings_text(findings) or "No findings.")
-        self.add_step(state, "Reviewer", "Review received", detail, state.pr_url)
+        detail = sections(
+            what_it_checks=checks, findings=findings_text(findings) or "No findings."
+        )
+        self.add_step(state, "Code Review", f"{label} received", detail, state.pr_url)
         return {
             "findings": [f.model_dump() for f in findings],
-            "reviews": state.reviews + 1,
+            "reviews": number,
         }
 
     def classify(self, state: State) -> Update:
         log("Reviewer: classifying the review")
         diff = self.run_branch(state).staged_diff()
+        label, checks = self.review_step(state.reviews)
         note, problems, cost = "", "", 0.0
         for _ in range(ANSWER_ATTEMPTS):
             answer = self.roles.reviewer_verdicts(state, diff, note)
@@ -560,17 +571,21 @@ class Factory:
             )
             if not problems:
                 findings = classified(state.findings, state.left, answer.value)
-                detail = sections(findings=findings_text(findings))
-                title = "Review classified"
-                self.add_step(state, "Reviewer", title, detail, state.pr_url)
+                detail = sections(
+                    what_it_checks=checks, findings=findings_text(findings)
+                )
+                title = f"{label} classified"
+                self.add_step(state, "Code Review", title, detail, state.pr_url)
                 return {
                     "findings": [f.model_dump() for f in findings],
                     "cost_usd": cost,
                 }
             refused = answer.value.model_dump_json(indent=2)
-            detail = sections(reason=problems, refused_answer=refused)
-            title = "Classification refused"
-            self.add_step(state, "Reviewer", title, detail, state.pr_url)
+            detail = sections(
+                what_it_checks=checks, reason=problems, refused_answer=refused
+            )
+            title = f"{label}: classification refused"
+            self.add_step(state, "Code Review", title, detail, state.pr_url)
             note = f"Your last answer was refused. {problems}"
         raise FactoryError(f"The reviewer did not classify every finding. {problems}")
 
@@ -602,7 +617,7 @@ class Factory:
         branch = self.run_branch(state)
         branch.commit(f"Fix the review findings: {state.current_spec.title}")
         branch.push()
-        self.add_step(state, "Reviewer", "Fix pushed", url=state.pr_url)
+        self.add_step(state, "Code Review", "Fix pushed", url=state.pr_url)
         return {"head": branch.head()}
 
     def answer_fixes(self, state: State) -> Update:
@@ -625,7 +640,7 @@ class Factory:
         # The stage that the run had reached
         stage = "Worker" if state.branch else "Spec"
         if state.pr_url:
-            stage = "Reviewer"
+            stage = "Code Review"
         self.add_step(state, stage, "Run abandoned", url=state.pr_url)
         return {"outcome": "abandoned"}
 
@@ -655,12 +670,12 @@ class Factory:
 
     def after_check(
         self, state: State
-    ) -> Literal["reviewer", "answer_fixes", "next_iteration", "unresolved"]:
+    ) -> Literal["pre_review", "answer_fixes", "next_iteration", "unresolved"]:
         if state.feedback:
             return self.step_back(state)
-        return "answer_fixes" if state.unchanged else "reviewer"
+        return "answer_fixes" if state.unchanged else "pre_review"
 
-    def after_reviewer(
+    def after_pre_review(
         self, state: State
     ) -> Literal["deliver", "push_fix", "next_iteration", "unresolved"]:
         if state.feedback:
@@ -679,8 +694,9 @@ class Factory:
         return self.step_back(state) if state.pending_findings else "finish"
 
     def after_answers(self, state: State) -> Literal["await_review", "finish"]:
-        # Only a pushed fix gets another review
-        return "finish" if state.unchanged else "await_review"
+        # Only a pushed fix gets another review, while there are rounds left
+        last = state.reviews >= self.settings.max_review_rounds
+        return "finish" if state.unchanged or last else "await_review"
 
     def after_next(self, state: State) -> Literal["analyst", "worker"]:
         return "analyst" if state.revising else "worker"
@@ -689,11 +705,17 @@ class Factory:
         return "next_iteration" if state.iteration < state.limit else "unresolved"
 
     def record_verdict(
-        self, state: State, stage: Stage, passed: str, failed: str, reason: str
+        self,
+        state: State,
+        stage: Stage,
+        passed: str,
+        failed: str,
+        reason: str,
+        **texts: str,
     ) -> None:
         """A rejection is also a fact of the run."""
         title = failed if reason else passed
-        self.add_step(state, stage, title, sections(reason=reason))
+        self.add_step(state, stage, title, sections(**texts, reason=reason))
         if reason:
             self.journal.fact(
                 state.ticket, "rejected", iteration=state.iteration, reason=reason
@@ -708,7 +730,7 @@ class Factory:
         graph.add_node("worker", self.worker)
         graph.add_node("ask_user", self.ask_user)
         graph.add_node("check", self.check)
-        graph.add_node("reviewer", self.reviewer)
+        graph.add_node("pre_review", self.pre_review)
         graph.add_node("unresolved", self.unresolved)
         graph.add_node("deliver", self.deliver)
         graph.add_node("await_review", self.await_review)
@@ -726,7 +748,7 @@ class Factory:
         graph.add_conditional_edges("worker", self.after_worker)
         graph.add_conditional_edges("ask_user", self.after_user)
         graph.add_conditional_edges("check", self.after_check)
-        graph.add_conditional_edges("reviewer", self.after_reviewer)
+        graph.add_conditional_edges("pre_review", self.after_pre_review)
         graph.add_conditional_edges("deliver", self.after_deliver)
         graph.add_conditional_edges("await_review", self.after_review)
         graph.add_edge("classify", "apply_review")

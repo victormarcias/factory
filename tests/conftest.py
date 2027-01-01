@@ -13,11 +13,10 @@ from factory.agent import Answer
 from factory.graph import Factory
 from factory.journal import Journal
 from factory.models import (
-    CriterionResult,
     Kind,
+    PreReview,
     Repeat,
     Reproduction,
-    Review,
     Spec,
     Verdict,
     Verdicts,
@@ -46,17 +45,9 @@ def make_spec(**changes: object) -> Spec:
     return Spec.model_validate({**values, **changes})
 
 
-def make_review(
-    *, met: bool = True, weakened: bool = False, criteria: int = 1
-) -> Review:
-    result = CriterionResult(met=met, evidence="note.txt:1")
-    return Review(
-        results=[result] * criteria,
-        tests_weakened=weakened,
-        problems=[],
-        effort="high",
-        effort_reason="It is delicate.",
-    )
+def make_review(*problems: str) -> PreReview:
+    """Without problems, it approves."""
+    return PreReview(problems=list(problems))
 
 
 def make_verdicts(
@@ -259,7 +250,9 @@ class FakeAgent:
 
     specs: list[Spec] = field(default_factory=lambda: [make_spec()])
     texts: list[str] = field(default_factory=lambda: ["ok"])
-    reviews: list[Review] = field(default_factory=lambda: [make_review()])
+    reviews: list[PreReview] = field(default_factory=lambda: [make_review()])
+    # The effort of each call. Empty is the one of the agent
+    efforts: list[str] = field(default_factory=list[str])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     verdicts: list[Verdicts] = field(default_factory=list[Verdicts])
     # What each call of the worker reports, while there are any left
@@ -285,8 +278,10 @@ class FakeAgent:
         folder: Path,
         repo: Path,
         domains: Sequence[str] | None = None,
+        effort: str = "",
     ) -> Answer[T]:
         self.calls.append((model, prompt))
+        self.efforts.append(effort)
         granted = None if domains is None else list(domains)
         self.permissions.append((schema.__name__, granted))
         value: BaseModel
@@ -347,11 +342,14 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def make_runs(root: Path) -> Callable[..., Runs]:
-    def make(agent: FakeAgent, max_iterations: int = 5) -> Runs:
+    def make(
+        agent: FakeAgent, max_iterations: int = 5, max_review_rounds: int = 2
+    ) -> Runs:
         settings = Settings(
             prototypes_repo="lab",
             prototypes_dir="prototypes",
             max_iterations=max_iterations,
+            max_review_rounds=max_review_rounds,
             models=Models(
                 analyst="analyst",
                 worker="worker",

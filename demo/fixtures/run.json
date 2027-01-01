@@ -181,24 +181,25 @@
     },
     {
       "time": 1767608700,
-      "stage": "Reviewer",
+      "stage": "Pre-Review",
       "title": "Change approved",
-      "detail": [],
+      "detail": [
+        {
+          "label": "What it checks",
+          "text": "Serious problems only: a criterion of the spec that is not met, a weakened test or a bug that breaks something."
+        }
+      ],
       "url": "",
       "iteration": 2
     },
     {
       "time": 1767608760,
-      "stage": "Reviewer",
+      "stage": "Code Review",
       "title": "Pull request opened",
       "detail": [
         {
           "label": "Pull request",
           "text": "https://example.com/library/pull/42"
-        },
-        {
-          "label": "Review effort",
-          "text": "low: a small change in one module."
         }
       ],
       "url": "https://example.com/library/pull/42",
@@ -206,9 +207,13 @@
     },
     {
       "time": 1767609060,
-      "stage": "Reviewer",
-      "title": "Review received",
+      "stage": "Code Review",
+      "title": "Review 1 of 2 received",
       "detail": [
+        {
+          "label": "What it checks",
+          "text": "The whole change of the pull request."
+        },
         {
           "label": "Findings",
           "text": "1. The due date ignores the time zone of the library.\n\n2. Rename `isLate` to `late`."
@@ -219,9 +224,13 @@
     },
     {
       "time": 1767609180,
-      "stage": "Reviewer",
-      "title": "Review classified",
+      "stage": "Code Review",
+      "title": "Review 1 of 2 classified",
       "detail": [
+        {
+          "label": "What it checks",
+          "text": "The whole change of the pull request."
+        },
         {
           "label": "Findings",
           "text": "1. [correct] The due date ignores the time zone of the library.\nWhy: a loan can be late one day early.\n\n2. [style] Rename `isLate` to `late`.\nWhy: no rule of the repo asks for it."
@@ -265,15 +274,20 @@
     },
     {
       "time": 1767609720,
-      "stage": "Reviewer",
+      "stage": "Pre-Review",
       "title": "Change approved",
-      "detail": [],
+      "detail": [
+        {
+          "label": "What it checks",
+          "text": "Serious problems only: a criterion of the spec that is not met, a weakened test or a bug that breaks something."
+        }
+      ],
       "url": "",
       "iteration": 3
     },
     {
       "time": 1767609780,
-      "stage": "Reviewer",
+      "stage": "Code Review",
       "title": "Fix pushed",
       "detail": [],
       "url": "https://example.com/library/pull/42",
@@ -281,9 +295,13 @@
     },
     {
       "time": 1767610080,
-      "stage": "Reviewer",
-      "title": "Review received",
+      "stage": "Code Review",
+      "title": "Review 2 of 2 received",
       "detail": [
+        {
+          "label": "What it checks",
+          "text": "Whether the findings of the earlier review were fixed, and the bugs that the fix introduced."
+        },
         {
           "label": "Findings",
           "text": "No findings."

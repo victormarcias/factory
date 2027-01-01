@@ -5,7 +5,6 @@ import pytest
 from conftest import FakeAgent, git, make_review, make_spec
 
 from factory.errors import FactoryError
-from factory.models import Review
 from factory.runs import Runs
 
 type MakeRuns = Callable[..., Runs]
@@ -63,20 +62,18 @@ def test_failed_command_goes_back_to_the_worker_without_the_reviewer(
 
 
 @pytest.mark.parametrize(
-    ("review", "reason"),
-    [
-        (make_review(met=False), "Not met: note.txt says ok"),
-        (make_review(weakened=True), "Tests were weakened"),
-    ],
+    "problem",
+    ["Not met: note.txt says ok", "Tests were weakened in test_note.py:3"],
 )
 def test_rejected_review_goes_back_to_the_worker(
-    make_runs: MakeRuns, review: Review, reason: str
+    make_runs: MakeRuns, problem: str
 ) -> None:
-    agent = FakeAgent(texts=["ok 1", "ok 2"], reviews=[review, make_review()])
+    reviews = [make_review(problem), make_review()]
+    agent = FakeAgent(texts=["ok 1", "ok 2"], reviews=reviews)
     runs = make_runs(agent)
     start(runs)
     assert runs.resume("DEV-1", "approve")["iterations"] == 2
-    assert reason in agent.calls[3][1]
+    assert f"- {problem}" in agent.calls[3][1]
 
 
 def test_a_blocked_worker_asks_the_user_without_spending_an_iteration(

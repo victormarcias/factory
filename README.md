@@ -29,12 +29,13 @@ Turns a ticket into a reviewed pull request with three agents.
 4. The checks run the commands of the spec, the ones that GitHub will run on the
    pull request and the commit hook. A failure goes back to the worker without
    calling the reviewer.
-5. The reviewer compares the diff with each criterion, and rejects weakened
-   tests. It also chooses the effort of the PR Agent review.
-6. The change is committed, pushed and opened as a pull request. The factory
-   waits for its review, attends each finding and waits for the review of each
-   fix, until nothing is left to fix.
-7. Ready for Approval: the user checks the pull request and merges it.
+5. Pre-Review: the reviewer takes a quick look at the diff, for serious problems
+   only. One goes back to the worker.
+6. The change is committed, pushed and opened as a pull request.
+7. Code Review: the factory waits for the review of the pull request, attends
+   each finding and pushes the fix, for 2 rounds at most. The second round only
+   verifies.
+8. Ready for Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
 
@@ -58,11 +59,14 @@ stops the run before anything starts.
 
 - The header shows the ticket, with a link to it, the title of the spec and a
   one-sentence summary.
-- The stages Spec, Worker, Checks, Reviewer and Ready for Approval filter the
-  steps. In the last one, the pull request waits for the user, with links to it
-  and to the ticket. Each step has its time. One with detail opens to show it:
-  the spec, the files that an iteration touched, why it started and what
+- The stages Spec, Worker, Checks, Pre-Review, Code Review and Ready for
+  Approval filter the steps. Pre-Review is marked `local`, and Code Review
+  `GitHub`. In the last one, the pull request waits for the user, with links to
+  it and to the ticket. Each step has its time. One with detail opens to show
+  it: the spec, the files that an iteration touched, why it started and what
   changed in it.
+- Each review of Code Review says its round, as in `Review 1 of 2`. Its steps,
+  and those of Pre-Review, show what the review checks.
 - Next to the status, the header shows the iteration of the run, as in
   `delivered · 2 of 5 iterations`.
 - A line marked `Iteration <n>` separates the steps of each iteration from the
@@ -94,11 +98,11 @@ attachment, and deletes the local copy once attached. A log that stays in
 
 ## Iteration limit
 
-An iteration is one pass of the flow: worker, checks, reviewer and, with a pull
-request open, its review. A run has 5 at most, from start to end. Failed checks,
-a rejection of the reviewer and review findings to fix or check each start the
-next one. A blocked worker that goes on and a retried step stay in the same
-iteration.
+An iteration is one pass of the flow: worker, checks, Pre-Review and, with a
+pull request open, Code Review. A run has 5 at most, from start to end. Failed
+checks, a rejection of the Pre-Review and review findings to fix or check each
+start the next one. A blocked worker that goes on and a retried step stay in the
+same iteration.
 
 With something pending and no iteration left, the run ends as `unresolved`,
 with the reason. It asks nothing, and the repo returns to the base branch.
@@ -112,18 +116,32 @@ with the reason. It asks nothing, and the repo returns to the base branch.
 - With review findings to fix or check, each one is answered on the pull request
   as left unfixed or unchecked.
 
-## Review
+## Pre-Review
+
+Before the pull request opens, and before each fix is pushed, the reviewer looks
+at the diff with low effort. A serious problem is a criterion of the spec that
+is not met, a weakened test or a bug that breaks something. With any, the change
+goes back to the worker; with none, it goes on.
+
+## Code Review
 
 In a repo where a workflow of `.github/workflows/` uses `pr-agent`, the run
 waits up to 15 minutes for the review of the pull request. A review that fails
 or does not arrive stops the run, and `retry` waits again.
 
-The effort that the reviewer chose, `low` or `high`, goes in the description of
-the pull request as `Review effort: <effort>`. The workflow passes it to PR
-Agent in `config.reasoning_effort`, as
-[pr_agent.yml](.github/workflows/pr_agent.yml) does. Without that line, the
-effort is `low`. [Review models](docs/review-models.md) compares the models that
-can write the review.
+A round is a review, its fix, the checks, the Pre-Review and the push. A run
+attends `max_review_rounds` rounds at most, 2 by default. The first review looks
+at the whole change. On each push,
+[the workflow](.github/workflows/pr_agent.yml) asks PR Agent to say whether the
+earlier findings were fixed, and to report as new only the bugs that the fix
+introduced.
+
+The effort of the review is `low`. To ask for `high`, add the label
+`Review effort: high` to the ticket before `/factory`, or pass
+`--review-effort high` to `start`. The description of the pull request then has
+the line `Review effort: high`, which the workflow passes to PR Agent in
+`config.reasoning_effort`. [Review models](docs/review-models.md) compares the
+models that can write the review.
 
 The reviewer classifies each finding of the review and says why, by the spec,
 the code and the rules of the user and of the repo.
@@ -156,11 +174,12 @@ writes a test, and fixes it if the test fails.
 - A test that reproduces a finding stays with its fix. One that passes is
   deleted. When no finding is reproduced and nothing else has to be fixed, the
   run ends without a new commit.
-- A fix passes the checks and the reviewer, and is pushed to the same pull
-  request. The run waits for the review of the new commit and attends it like
-  the first one.
-- The run ends as `delivered` when the last review leaves nothing to fix or
-  check.
+- A fix passes the checks and the Pre-Review, and is pushed to the same pull
+  request. While there are rounds left, the run waits for the review of the new
+  commit.
+- The run ends as `delivered` when a review leaves nothing to fix or check, or
+  once the fix of the last round is pushed and its findings are answered. It
+  does not wait for another review.
 - A finding for a ticket is a `new_ticket` fact, and the run goes on. `/factory`
   creates the ticket, related to the one of the run.
 - From the second review on, a finding that repeats one left without a fix gets

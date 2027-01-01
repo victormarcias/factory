@@ -69,24 +69,9 @@ class WorkerReport(Strict):
     )
 
 
-class CriterionResult(Strict):
-    met: bool
-    evidence: str = Field(description="File and line, or what is missing")
-
-
-class Review(Strict):
-    results: list[CriterionResult] = Field(
-        description="One result per criterion, in the order of the spec"
-    )
-    tests_weakened: bool = Field(
-        description="A test was removed, skipped or loosened to make it pass"
-    )
-    problems: list[str] = Field(description="Bugs that block the approval")
-    effort: Literal["low", "high"] = Field(
-        description="How hard the automatic reviewer has to think"
-    )
-    effort_reason: str = Field(
-        min_length=1, description="Why that effort, in one sentence"
+class PreReview(Strict):
+    problems: list[str] = Field(
+        description="Serious problems that block the pull request. Empty approves"
     )
 
 
@@ -188,9 +173,8 @@ class State(Strict):
     feedback: str = ""
     # What stops the worker. Empty while it can go on.
     blocked: str = ""
-    # Effort of the PR Agent review, and why the reviewer chose it
-    effort: str = ""
-    effort_reason: str = ""
+    # Effort of the Code Review that the ticket asks for. Empty is the usual one
+    review_effort: Literal["", "high"] = ""
     decision: str = ""
     # A review finding sent the spec back to the analyst
     revising: bool = False
