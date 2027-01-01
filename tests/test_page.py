@@ -506,6 +506,7 @@ def test_the_checkpoints_do_not_overlap() -> None:
     shown = show(make_log(flow(*ALL_ROUTES)))
 
     arrows = [corners(checkpoint) for checkpoint in shown["checkpoints"]]
+    assert len(arrows) == len(FOUR)
     depths = [depth for _, depth, _ in arrows]
     assert depths == sorted(set(depths))
     verticals = [x for start, _, end in arrows for x in (start, end)]
@@ -527,6 +528,7 @@ def test_the_checkpoints_follow_the_boxes(key: str, width: int) -> None:
         left = STAGES.index(stage) * (width + 22)
         return left < x < left + width
 
+    assert len(shown[key]) == len(FOUR)
     for checkpoint in shown[key]:
         start, _, end = corners(checkpoint)
         assert inside(start, checkpoint["from"])
