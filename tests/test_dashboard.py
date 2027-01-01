@@ -176,11 +176,11 @@ def test_a_whole_run_is_followed_and_decided_from_the_page(
     assert page.result.result(timeout=30)["status"] == "delivered"
     assert {step["stage"] for step in last["steps"]} == {
         "Spec",
-        "Worker",
+        "Build",
         "Checks",
         "Pre-Review",
         "Code Review",
-        "Ready for Approval",
+        "Approval",
     }
     assert all(step["time"] > 0 for step in last["steps"])
     assert "note.txt says ok" in detail(last, "Spec written")["Criteria"]
@@ -220,7 +220,7 @@ def test_a_failed_check_takes_the_page_back_to_the_worker(
 
         def pop(self, index: SupportsIndex = -1) -> str:
             deadline = time.monotonic() + 5
-            while (view := Board(runs, "dev-1").view())["stage"] != "Worker":
+            while (view := Board(runs, "dev-1").view())["stage"] != "Build":
                 if time.monotonic() > deadline:
                     break
                 time.sleep(0.01)
@@ -232,7 +232,7 @@ def test_a_failed_check_takes_the_page_back_to_the_worker(
     with serving(runs) as page:
         last = page.state(ended)
 
-    assert seen[1] == ("Worker", "Checks failed")
+    assert seen[1] == ("Build", "Checks failed")
     assert last["stage"] == ""
 
 
@@ -635,7 +635,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         '["Checks", "data"]',
         '["Pre-Review", "client", "local"]',
         '["Code Review", "review"]',
-        '["Ready for Approval", "out"]',
+        '["Approval", "out"]',
         "prefers-color-scheme: dark",
         # Only the steps of the chosen stage
         "step.dataset.stage !== view.stage",

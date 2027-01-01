@@ -35,7 +35,7 @@ Convierte un ticket en un pull request revisado, con tres agentes.
 7. Code Review: la factory espera la review del pull request, atiende cada
    hallazgo y pushea la corrección, en 2 vueltas como máximo. La segunda vuelta
    solo verifica.
-8. Ready for Approval: el usuario revisa el pull request y lo mergea.
+8. Approval: el usuario revisa el pull request y lo mergea.
 
 El trabajo abandonado va a un stash de Git.
 
@@ -59,11 +59,17 @@ ocupado frena la corrida antes de que empiece nada.
 
 - El encabezado muestra el ticket, con un link a él, el título de la spec y un
   resumen de una oración.
-- Las etapas Spec, Worker, Checks, Pre-Review, Code Review y Ready for Approval
-  filtran los pasos. Pre-Review dice `local`, y Code Review `GitHub`. En la
-  última, el pull request espera al usuario, con links a él y al ticket. Cada
-  paso tiene su hora. Los que tienen detalle se abren para mostrarlo: la spec,
-  los archivos que tocó una iteración, por qué empezó y qué cambió en ella.
+- Las etapas Spec, Build, Checks, Pre-Review, Code Review y Approval filtran
+  los pasos. Pre-Review dice `local`, y Code Review `GitHub`. En la última, el
+  pull request espera al usuario, con links a él y al ticket.
+- Cuando la corrida vuelve a una etapa anterior, una flecha inversa marca cada
+  flecha del tramo recorrido.
+- Cada paso tiene su hora y cuánto tardó desde el paso anterior, en segundos o
+  minutos. El primer paso y las decisiones del usuario no tienen duración.
+- Un paso se abre para mostrar su descripción: la spec, los archivos que tocó
+  una iteración, por qué empezó, qué cambió en ella o qué pasó. Lo que está
+  entre backticks se ve como código, salvo en los cambios de una iteración y en
+  una respuesta rechazada.
 - Cada review de Code Review dice su vuelta, como en `Review 1 of 2`. Sus pasos,
   y los de Pre-Review, muestran qué revisa la review.
 - Al lado del estado, el encabezado muestra la iteración de la corrida, como en

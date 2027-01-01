@@ -121,12 +121,9 @@
         opacity: 0.4;
         white-space: nowrap;
       }
-      .stage.review,
-      .stage.out {
-        white-space: normal;
-      }
       /* Puts each word on its own line */
       .stage.review {
+        white-space: normal;
         word-spacing: 100vw;
       }
       .stage small {
@@ -142,32 +139,25 @@
         border-width: 2px;
         border-color: color-mix(in srgb, var(--c) 25%, transparent);
       }
-      .stage.now::before {
-        content: "";
+      /* Moves along the length of the border, so its speed never changes */
+      .led {
         position: absolute;
-        inset: -2px;
-        padding: 2px;
-        border-radius: 10px;
-        background: conic-gradient(
-          from var(--led),
-          transparent 70%,
-          var(--c) 97%,
-          transparent
-        );
-        mask:
-          linear-gradient(#000 0 0) content-box exclude,
-          linear-gradient(#000 0 0);
+        left: -1px;
+        top: -1px;
+        width: calc(100% + 2px);
+        height: calc(100% + 2px);
+        overflow: visible;
         pointer-events: none;
-        animation: led 2.4s linear infinite;
       }
-      @property --led {
-        syntax: "<angle>";
-        inherits: false;
-        initial-value: 0deg;
+      .led rect {
+        fill: none;
+        stroke: var(--c);
+        stroke-width: 2px;
+        animation: led 2.4s linear infinite;
       }
       @keyframes led {
         to {
-          --led: 360deg;
+          stroke-dashoffset: -100;
         }
       }
       .stage.selected {
@@ -188,6 +178,25 @@
         border: 5px solid transparent;
         border-left-color: var(--line);
         border-right-width: 0;
+      }
+      /* The way back, under the way forward */
+      .arrow.back::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 7px;
+        width: 100%;
+        height: 10px;
+        background: var(--line);
+        clip-path: polygon(
+          0 50%,
+          5px 0,
+          5px 40%,
+          100% 40%,
+          100% 60%,
+          5px 60%,
+          5px 100%
+        );
       }
       .step,
       #pause {
@@ -239,7 +248,6 @@
       }
       summary::after {
         content: "+";
-        margin-left: auto;
         color: var(--muted);
       }
       details[open] summary::after {
@@ -255,6 +263,17 @@
           "Courier New",
           monospace;
         color: var(--c);
+      }
+      .duration {
+        margin-left: auto;
+      }
+      code {
+        font-family: ui-monospace, Menlo, monospace;
+        font-size: 0.9em;
+        background: var(--bg);
+        border: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
+        border-radius: 4px;
+        padding: 0 4px;
       }
       h3 {
         font-size: 14px;
@@ -329,12 +348,16 @@
     <script>
       const STAGES = [
         ["Spec", "in"],
-        ["Worker", "logic"],
+        ["Build", "logic"],
         ["Checks", "data"],
         ["Pre-Review", "client", "local"],
         ["Code Review", "review"],
-        ["Ready for Approval", "out"],
+        ["Approval", "out"],
       ];
+      // The names that the stages have in older logs
+      const OLD_STAGES = { Worker: "Build", "Ready for Approval": "Approval" };
+      // Their text is shown as it is, with its backticks
+      const LITERAL = ["Changes in this iteration", "Refused answer"];
       // Older logs have one stage for both reviews, told apart by the title
       const OLD_VERDICTS = ["Change approved", "Change rejected"];
       const byId = (id) => document.getElementById(id);
@@ -350,12 +373,19 @@
         return node;
       }
 
+      // Text between backticks shows as code. A string is appended as text
+      function codeParts(text) {
+        return text
+          .split(/`([^`\n]+)`/)
+          .map((part, index) => (index % 2 ? element("code", part) : part));
+      }
+
       function save() {
         localStorage.setItem(key, JSON.stringify(view));
       }
 
       function stageOf(stage, title) {
-        if (stage !== "Reviewer") return stage;
+        if (stage !== "Reviewer") return OLD_STAGES[stage] || stage;
         return OLD_VERDICTS.includes(title) ? "Pre-Review" : "Code Review";
       }
 
@@ -381,6 +411,44 @@
         }
       }
 
+      function position(step) {
+        const stage = stageOf(step.stage, step.title);
+        return STAGES.findIndex(([name]) => name === stage);
+      }
+
+      // The light that goes around the box of the current stage
+      function drawLed() {
+        const create = (tag) =>
+          document.createElementNS("http://www.w3.org/2000/svg", tag);
+        const svg = create("svg");
+        svg.setAttribute("class", "led");
+        svg.setAttribute("aria-hidden", "true");
+        // Dashes that end together: the tail fades behind the head
+        const tail = [
+          ["0 0 30 70", 0.25],
+          ["0 10 20 70", 0.5],
+          ["0 20 10 70", 1],
+        ];
+        tail.forEach(([dashes, opacity]) => {
+          const rect = create("rect");
+          const values = {
+            width: "100%",
+            height: "100%",
+            rx: 9,
+            pathLength: 100,
+            "stroke-dasharray": dashes,
+            "stroke-opacity": opacity,
+          };
+          for (const [name, value] of Object.entries(values)) {
+            rect.setAttribute(name, value);
+          }
+          svg.append(rect);
+        });
+        return svg;
+      }
+
+      const led = drawLed();
+
       function drawStages() {
         STAGES.forEach(([name, type, place], index) => {
           if (index) byId("stages").append(element("div", "", "arrow"));
@@ -401,12 +469,35 @@
         const last = state.steps.at(-1);
         const current = stageOf(state.stage || last?.stage, last?.title);
         const reached = STAGES.findIndex(([name]) => name === current);
+        const delivered = state.status === "delivered";
+        const buttons = byId("stages").querySelectorAll("button");
+        buttons.forEach((button, index) => {
+          const done = delivered || index < reached;
+          button.classList.toggle("done", done);
+          button.classList.toggle("now", !done && index === reached);
+        });
+        const now = delivered ? null : buttons[reached];
+        // Appended only when it moves: appending it starts its turn again
+        if (now && led.parentNode !== now) now.append(led);
+        if (!now && led.parentNode) led.remove();
+      }
+
+      // A later iteration that starts in an earlier stage went back to it
+      function markBack() {
+        const back = new Set();
+        state.steps.forEach((step, index) => {
+          const previous = state.steps[index - 1];
+          if (!previous) return;
+          if ((step.iteration || 0) <= (previous.iteration || 0)) return;
+          // The arrow at each index joins that stage with the next one
+          for (let at = position(step); at < position(previous); at += 1) {
+            back.add(at);
+          }
+        });
         byId("stages")
-          .querySelectorAll("button")
-          .forEach((button, index) => {
-            const done = state.status === "delivered" || index < reached;
-            button.classList.toggle("done", done);
-            button.classList.toggle("now", !done && index === reached);
+          .querySelectorAll(".arrow")
+          .forEach((arrow, index) => {
+            arrow.classList.toggle("back", back.has(index));
           });
       }
 
@@ -427,13 +518,24 @@
       }
 
       function sections(parts) {
-        return parts.flatMap((part) => [
-          element("h3", part.label),
-          element("pre", part.text),
-        ]);
+        return parts.flatMap((part) => {
+          const text = element("pre");
+          const literal = LITERAL.includes(part.label);
+          text.append(...(literal ? [part.text] : codeParts(part.text)));
+          return [element("h3", part.label), text];
+        });
       }
 
-      function drawStep(step) {
+      // Since the step before. The one of an answer would measure the wait
+      function duration(step, previous) {
+        const answer =
+          step.title === "Spec approved" || step.title.startsWith("Decision: ");
+        if (!previous || answer) return "";
+        const seconds = Math.floor(step.time - previous.time);
+        return seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m";
+      }
+
+      function drawStep(step, previous) {
         const stage = stageOf(step.stage, step.title);
         const type = Object.fromEntries(STAGES)[stage];
         // A step without detail has nothing to open
@@ -449,9 +551,10 @@
           element("span", time, "time"),
           element("span", step.title),
         );
-        if (step.stage === "Ready for Approval") {
-          summary.append(...approvalLinks());
-        }
+        if (stage === "Approval") summary.append(...approvalLinks());
+        // Also when empty: it keeps the sign of the block at the right
+        const took = duration(step, previous);
+        summary.append(element("span", took, "duration muted"));
         box.append(summary, ...sections(step.detail));
         if (!opens) return box;
         box.open = view.open.includes(step.id);
@@ -470,7 +573,7 @@
           const text = "Iteration " + step.iteration;
           byId("steps").prepend(element("div", text, "iteration"));
         }
-        byId("steps").prepend(drawStep(step));
+        byId("steps").prepend(drawStep(step, previous));
       }
 
       function statusText() {
@@ -568,7 +671,7 @@
         byId("title").textContent = state.ticket;
         if (state.ticket_link) byId("title").href = state.ticket_link;
         byId("subtitle").textContent = state.title;
-        byId("summary").textContent = state.summary;
+        byId("summary").replaceChildren(...codeParts(state.summary || ""));
         byId("status").textContent = statusText();
         byId("pr").hidden = !state.pr_link;
         byId("pr").href = state.pr_link;
@@ -578,6 +681,7 @@
           addStep(step, state.steps[drawn + index - 1]);
         });
         markStages();
+        markBack();
         filterSteps();
         const pause = state.pause ? state.pause.id : null;
         if (pause !== shownPause) {

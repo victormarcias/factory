@@ -359,7 +359,11 @@ class Factory:
         base, branch = Repo(Path(state.repo)).create_branch(state.ticket)
         log(f"Branch {branch} from {base}")
         title = f"Branch {branch} from {base}"
-        self.journal.add(state.ticket, "Worker", title, iteration=1)
+        detail = sections(
+            what_happened=f"The commits of the run go to `{branch}`, and its pull "
+            f"request to `{base}`."
+        )
+        self.journal.add(state.ticket, "Build", title, detail, iteration=1)
         return {
             "iteration": 1,
             "limit": self.settings.max_iterations,
@@ -397,7 +401,7 @@ class Factory:
         title = "Review findings fixed" if state.pr_url else "Change written"
         self.add_step(
             state,
-            "Worker",
+            "Build",
             "Worker blocked" if blocked else title,
             sections(
                 blocked_by=blocked,
@@ -455,8 +459,23 @@ class Factory:
                 self.settings.command_timeout_minutes * 60,
                 may_be_unchanged=nothing_to_fix,
             )
-        self.record_verdict(state, "Checks", "Checks passed", "Checks failed", failure)
         unchanged = not failure and nothing_to_fix and not branch.staged_files()
+        passed = ""
+        if unchanged:
+            passed = "Nothing changed, so no command had anything to check."
+        elif not failure:
+            passed = (
+                "The commands of the spec, the checks of GitHub and the commit hook "
+                "passed."
+            )
+        self.record_verdict(
+            state,
+            "Checks",
+            "Checks passed",
+            "Checks failed",
+            failure,
+            what_happened=passed,
+        )
         return {"feedback": failure, "unchanged": unchanged}
 
     def pre_review(self, state: State) -> Update:
@@ -617,8 +636,12 @@ class Factory:
         branch = self.run_branch(state)
         branch.commit(f"Fix the review findings: {state.current_spec.title}")
         branch.push()
-        self.add_step(state, "Code Review", "Fix pushed", url=state.pr_url)
-        return {"head": branch.head()}
+        head = branch.head()
+        detail = sections(
+            what_happened=f"The pull request has the fix in the commit `{head[:7]}`."
+        )
+        self.add_step(state, "Code Review", "Fix pushed", detail, state.pr_url)
+        return {"head": head}
 
     def answer_fixes(self, state: State) -> Update:
         """Answers what the worker got, once its fix is pushed."""
@@ -631,17 +654,26 @@ class Factory:
 
     def finish(self, state: State) -> Update:
         self.run_branch(state).leave()
-        self.add_step(state, "Ready for Approval", "Ready to review", url=state.pr_url)
+        detail = sections(
+            what_happened="The pull request waits for the user to check and merge it."
+        )
+        self.add_step(state, "Approval", "Ready to review", detail, state.pr_url)
         return {"outcome": "delivered"}
 
     def abandon(self, state: State) -> Update:
         if state.branch:
             self.run_branch(state).abandon(f"factory {state.ticket}", state.head)
         # The stage that the run had reached
-        stage = "Worker" if state.branch else "Spec"
+        stage: Stage = "Spec"
+        left = "No branch was created, and the repo did not change."
+        if state.branch:
+            stage = "Build"
+            left = "Unfinished work, if there was any, is in a Git stash."
         if state.pr_url:
             stage = "Code Review"
-        self.add_step(state, stage, "Run abandoned", url=state.pr_url)
+            left = f"The pull request stays open. {left}"
+        detail = sections(what_happened=left)
+        self.add_step(state, stage, "Run abandoned", detail, state.pr_url)
         return {"outcome": "abandoned"}
 
     # Routes

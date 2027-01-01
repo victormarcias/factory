@@ -81,7 +81,7 @@
     },
     {
       "time": 1767607560,
-      "stage": "Worker",
+      "stage": "Build",
       "title": "Branch feature/demo-42 from develop",
       "detail": [],
       "url": "",
@@ -89,7 +89,7 @@
     },
     {
       "time": 1767607740,
-      "stage": "Worker",
+      "stage": "Build",
       "title": "Worker blocked",
       "detail": [
         {
@@ -110,7 +110,7 @@
     },
     {
       "time": 1767608100,
-      "stage": "Worker",
+      "stage": "Build",
       "title": "Change written",
       "detail": [
         {
@@ -148,7 +148,7 @@
     },
     {
       "time": 1767608460,
-      "stage": "Worker",
+      "stage": "Build",
       "title": "Change written",
       "detail": [
         {
@@ -241,7 +241,7 @@
     },
     {
       "time": 1767609480,
-      "stage": "Worker",
+      "stage": "Build",
       "title": "Review findings fixed",
       "detail": [
         {
@@ -312,7 +312,7 @@
     },
     {
       "time": 1767610080,
-      "stage": "Ready for Approval",
+      "stage": "Approval",
       "title": "Ready to review",
       "detail": [],
       "url": "https://example.com/library/pull/42",
