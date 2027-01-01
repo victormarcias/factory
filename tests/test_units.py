@@ -179,7 +179,11 @@ def test_the_handler_approves_nothing_else(repo: Path, tool: str, name: str) -> 
     assert not approves(repo, tool, f"{repo}/{name}")
 
 
-def test_the_handler_needs_an_absolute_path(repo: Path) -> None:
+def test_the_handler_needs_an_absolute_path(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # From the repo, only the guard tells the relative path from an approved one
+    monkeypatch.chdir(repo)
     assert not approves(repo, "Write", ".claude/skills/demo/SKILL.md")
     assert not approves(repo, "Write", None)
 
