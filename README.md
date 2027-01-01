@@ -277,8 +277,10 @@ of each rejected iteration. The last line is the result. The progress goes to
 - The worker runs any command without asking, inside the sandbox of the
   operating system. It writes only in the repo and in a temporary folder, never
   in `.git`. It cannot read `.env` files, keys or GitHub credentials, and
-  connects only to the `allowed_domains` of `config.toml`. The agent CLI does
-  not let it change `.claude/skills/`.
+  connects only to the `allowed_domains` of `config.toml`.
+- The worker changes `.claude/skills/` of the repo only when a criterion of the
+  approved spec names that path. The permission covers the whole folder, only
+  with the Edit and Write tools: the commands of the sandbox cannot write there.
 - The checks run outside the sandbox: the code that the worker wrote gets the
   permissions of the user.
 

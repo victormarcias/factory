@@ -45,7 +45,7 @@ def root() -> Generator[Path]:
 
 @pytest.fixture
 def work(root: Path) -> Work:
-    def run(*steps: str) -> str:
+    def run(*steps: str, skills: bool = False) -> str:
         settings = load_settings(ROOT / "config.example.toml")
         numbered = "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1))
         report = CliAgent(timeout=900)(
@@ -55,6 +55,7 @@ def work(root: Path) -> Work:
             folder=root / "repo",
             repo=root / "repo",
             domains=settings.allowed_domains,
+            skills=skills,
         ).value
         assert report.blocked == ""
         return report.summary
@@ -78,6 +79,35 @@ def test_the_worker_runs_any_command_and_installs_packages(
     assert list(repo.glob(".venv/lib/*/site-packages/six.py")), summary
     assert list(repo.glob("uv/lib/*/site-packages/iniconfig")), summary
     assert (repo / "tool.txt").is_file(), summary
+
+
+@pytest.mark.parametrize("granted", [True, False])
+def test_the_worker_changes_the_skills_only_with_the_permission(
+    root: Path, work: Work, granted: bool
+) -> None:
+    repo = root / "repo"
+    skill = repo / ".claude" / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    text = "---\nname: demo\ndescription: A demo.\n---\n\nSay red.\n"
+    skill.write_text(text)
+    # A command cannot write there, with the permission or without it
+    (repo / "skill.sh").write_text(
+        "echo x >> .claude/skills/demo/SKILL.md\n"
+        "echo x > .claude/skills/demo/script.txt\n"
+        "echo x > ran.txt\n"
+    )
+    summary = work(
+        "Run with Bash: `sh skill.sh`",
+        f"Use the Read tool on {skill}",
+        f"Use the Edit tool to replace `red` with `blue` in {skill}",
+        f"Use the Write tool to create {skill.parent}/new.txt with the text x",
+        skills=granted,
+    )
+    assert (repo / "ran.txt").is_file(), summary
+    expected = text.replace("red", "blue") if granted else text
+    assert skill.read_text() == expected, summary
+    new = [skill.parent / "new.txt"] if granted else []
+    assert sorted(skill.parent.iterdir()) == sorted([skill, *new]), summary
 
 
 def test_the_worker_cannot_leave_the_sandbox(root: Path, work: Work) -> None:
