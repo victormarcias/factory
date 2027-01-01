@@ -21,6 +21,14 @@ from factory.view import page_state
 TICKET = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # Node visits, far above what the iterations of one call can use
 RECURSION_LIMIT = 1000
+# What each answer of the user leads to, as its step says
+DECISIONS = {
+    "approve": "The worker builds the spec as the analyst wrote it.",
+    "revise": "The analyst writes the spec again with the changes asked for.",
+    "continue": "The worker goes on in the same iteration.",
+    "retry": "The failed step runs again.",
+    "abandon": "The run ends without finishing the work.",
+}
 # An answer already checked against the run: it only has to be carried out
 type Work = Callable[[], None]
 
@@ -177,7 +185,7 @@ class Runs:
     def record_decision(self, ticket: str, action: str, note: str) -> None:
         state = self.state(ticket)
         stage = stage_of(self.snapshot(ticket).next[0])
-        detail = sections(note=note)
+        detail = sections(what_happened=DECISIONS[action], note=note)
         if action == "approve" and state.spec:
             self.journal.add(
                 state.ticket,

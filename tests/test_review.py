@@ -812,7 +812,7 @@ def test_the_fixes_only_get_the_iterations_that_are_left(
     assert agent.count("worker") == 5
     assert remote_note(root) == "ok"
     steps = runs.journal.steps("DEV-1")
-    worker = [(s["iteration"], s["title"]) for s in steps if s["stage"] == "Worker"]
+    worker = [(s["iteration"], s["title"]) for s in steps if s["stage"] == "Build"]
     assert worker[1:] == [
         (1, "Change written"),
         (2, "Change written"),

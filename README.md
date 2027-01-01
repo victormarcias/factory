@@ -35,7 +35,7 @@ Turns a ticket into a reviewed pull request with three agents.
 7. Code Review: the factory waits for the review of the pull request, attends
    each finding and pushes the fix, for 2 rounds at most. The second round only
    verifies.
-8. Ready for Approval: the user checks the pull request and merges it.
+8. Approval: the user checks the pull request and merges it.
 
 Abandoned work goes to a Git stash.
 
@@ -59,12 +59,17 @@ stops the run before anything starts.
 
 - The header shows the ticket, with a link to it, the title of the spec and a
   one-sentence summary.
-- The stages Spec, Worker, Checks, Pre-Review, Code Review and Ready for
-  Approval filter the steps. Pre-Review is marked `local`, and Code Review
-  `GitHub`. In the last one, the pull request waits for the user, with links to
-  it and to the ticket. Each step has its time. One with detail opens to show
-  it: the spec, the files that an iteration touched, why it started and what
-  changed in it.
+- The stages Spec, Build, Checks, Pre-Review, Code Review and Approval filter
+  the steps. Pre-Review is marked `local`, and Code Review `GitHub`. In the last
+  one, the pull request waits for the user, with links to it and to the ticket.
+- When the run goes back to an earlier stage, a reverse arrow marks each arrow
+  of the way back.
+- Each step has its time and how long it took since the step before, in seconds
+  or minutes. The first step and the decisions of the user have no duration.
+- A step opens to show its description: the spec, the files that an iteration
+  touched, why it started, what changed in it or what happened. Text between
+  backticks shows as code, except in the changes of an iteration and in a
+  refused answer.
 - Each review of Code Review says its round, as in `Review 1 of 2`. Its steps,
   and those of Pre-Review, show what the review checks.
 - Next to the status, the header shows the iteration of the run, as in

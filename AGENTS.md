@@ -3,8 +3,8 @@
 Turns a ticket into a pull request with three agents: analyst, worker and
 reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 
-- The stages of a run are Spec, Worker, Checks, Pre-Review, Code Review and
-  Ready for Approval. Pre-Review is the low-effort local look of the reviewer,
+- The stages of a run are Spec, Build, Checks, Pre-Review, Code Review and
+  Approval. Pre-Review is the low-effort local look of the reviewer,
   for serious problems only. Code Review is the review of the pull request on
   GitHub, for `max_review_rounds` rounds at most; the second one only verifies.
 - `graph.py` has the nodes and routes, `runs.py` starts and resumes them, and

@@ -10,9 +10,7 @@ from pathlib import Path
 from typing import Literal, TypedDict, cast
 from uuid import uuid4
 
-type Stage = Literal[
-    "Spec", "Worker", "Checks", "Pre-Review", "Code Review", "Ready for Approval"
-]
+type Stage = Literal["Spec", "Build", "Checks", "Pre-Review", "Code Review", "Approval"]
 
 # Goes up when the content of a log changes its shape
 LOG_VERSION = 1
@@ -22,10 +20,10 @@ STAGES: dict[str, Stage] = {
     "__start__": "Spec",
     "analyst": "Spec",
     "approve_spec": "Spec",
-    "prepare": "Worker",
-    "next_iteration": "Worker",
-    "worker": "Worker",
-    "ask_user": "Worker",
+    "prepare": "Build",
+    "next_iteration": "Build",
+    "worker": "Build",
+    "ask_user": "Build",
     "check": "Checks",
     "pre_review": "Pre-Review",
     "deliver": "Code Review",
@@ -41,7 +39,7 @@ STAGES: dict[str, Stage] = {
 
 def stage_of(node: str) -> Stage:
     """Every other node leaves the run to the user."""
-    return STAGES.get(node, "Ready for Approval")
+    return STAGES.get(node, "Approval")
 
 
 class Section(TypedDict):
