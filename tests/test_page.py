@@ -25,6 +25,7 @@ DOCUMENT = """
 class Node {
   constructor(tag) {
     Object.assign(this, { tag, children: [], dataset: {}, className: "" });
+    this.attributes = {};
     this.own = "";
     this.classList = {
       toggle: (name, on) => {
@@ -52,7 +53,7 @@ class Node {
     this.children = [];
     this.append(...nodes);
   }
-  setAttribute() {}
+  setAttribute(name, value) { this.attributes[name] = value; }
   matches(selector) {
     return this.className.split(" ").includes(selector.slice(1));
   }
@@ -102,7 +103,12 @@ console.log(JSON.stringify({
     name: button.own,
     lines: button.children.map((child) => [child.tag, child.textContent]),
     className: button.className,
-    led: button.children.some((child) => child.tag === "svg"),
+    led: button.children
+      .filter((child) => child.tag === "svg")
+      .map((svg) => ({
+        className: svg.attributes.class,
+        shapes: svg.children.map((child) => [child.tag, child.attributes]),
+      })),
   })),
   back: nodes.stages
     .querySelectorAll(".arrow")
@@ -246,12 +252,26 @@ def test_an_old_run_cut_at_a_renamed_stage_marks_it(old: str, new: str) -> None:
 
 def test_the_light_moves_along_the_length_of_the_border() -> None:
     page = PAGE.read_text()
+    log = make_log([make_step("Build", "Change written")], status="stopped")
 
+    (led,) = [led for button in show(log)["buttons"] for led in button["led"]]
+    assert led["className"] == "led"
+    assert led["shapes"]
+    for tag, attributes in led["shapes"]:
+        assert tag == "rect"
+        assert (attributes["width"], attributes["height"]) == ("100%", "100%")
+        assert attributes["pathLength"] == 100
+        # A dash and a gap at least, in a pattern as long as the border
+        dashes = [float(size) for size in attributes["stroke-dasharray"].split()]
+        assert sum(dashes) == attributes["pathLength"]
+        assert any(dashes[::2])
+        assert any(dashes[1::2])
+    # The animation is on those shapes, and moves them one whole border
+    animated = re.findall(r"\n +([^\n{]+) \{[^{}]*\banimation: led ([^;]+);", page)
+    assert animated == [(".led rect", "2.4s linear infinite")]
+    assert re.search(r"@keyframes led \{\s+to \{\s+stroke-dashoffset: -100;", page)
     assert "conic-gradient" not in page
-    assert "animation: led 2.4s linear infinite;" in page
-    assert "stroke-dashoffset: -100;" in page
-    assert "pathLength: 100," in page
-    assert not any(b["led"] for b in show(make_log([]))["buttons"])
+    assert not any(button["led"] for button in show(make_log([]))["buttons"])
 
 
 def flow(*steps: tuple[str, int]) -> list[dict[str, Any]]:
