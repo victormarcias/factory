@@ -423,27 +423,22 @@
         const svg = create("svg");
         svg.setAttribute("class", "led");
         svg.setAttribute("aria-hidden", "true");
-        // Dashes that end together: the tail fades behind the head
-        const tail = [
-          ["0 0 30 70", 0.25],
-          ["0 10 20 70", 0.5],
-          ["0 20 10 70", 1],
-        ];
-        tail.forEach(([dashes, opacity]) => {
+        // Dashes that end together: their sum fades evenly behind the head
+        for (let length = 30; length > 0; length -= 1) {
           const rect = create("rect");
           const values = {
             width: "100%",
             height: "100%",
             rx: 9,
             pathLength: 100,
-            "stroke-dasharray": dashes,
-            "stroke-opacity": opacity,
+            "stroke-dasharray": `0 ${30 - length} ${length} 70`,
+            "stroke-opacity": 1 / length,
           };
           for (const [name, value] of Object.entries(values)) {
             rect.setAttribute(name, value);
           }
           svg.append(rect);
-        });
+        }
         return svg;
       }
 
