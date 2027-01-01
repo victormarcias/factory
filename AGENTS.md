@@ -34,6 +34,10 @@ reviewer. The flow is a LangGraph graph in `src/factory/graph.py`.
 - The agents never get network tools. The worker runs any command inside the
   sandbox, and cannot write in `.git`. A change to their permissions needs the
   user's approval.
+- The worker changes `.claude/skills/` of the repo only when a criterion of the
+  approved spec names that path, in the whole folder and only with Edit and
+  Write, which the handler of `permissions.py` approves. The commands of the
+  sandbox cannot write there.
 - The factory pushes only the `feature/*` branch that the run created. It never
   merges, forces, deletes a branch or skips a hook.
 - The run state holds plain values, saved in `data/runs.sqlite` with the steps.

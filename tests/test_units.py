@@ -1,24 +1,31 @@
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import make_review
+from conftest import FakeAgent, make_review, make_spec
 
 from factory.agent import build_arguments, parse_answer
 from factory.checks import invalid_command, run_command
 from factory.errors import FactoryError
 from factory.git import Repo, RunBranch, secret_files
 from factory.graph import review_feedback
-from factory.models import WorkerReport
-from factory.prompts import rules
+from factory.models import State, Verdicts, WorkerReport
+from factory.permissions import approves, server_config
+from factory.prompts import ANALYST, rules
+from factory.roles import Roles
 from factory.sandbox import agent_environment
-from factory.settings import ROOT, load_settings
+from factory.settings import ROOT, Models, load_settings
 
 
-def worker_options(domains: list[str] | None) -> tuple[list[str], dict[str, Any]]:
+def worker_options(
+    domains: list[str] | None, *, skills: bool = False
+) -> tuple[list[str], dict[str, Any]]:
     folders = Path("/repo"), Path("/scratch")
-    arguments = build_arguments(WorkerReport, "m", *folders, domains)
+    arguments = build_arguments(WorkerReport, "m", *folders, domains, skills=skills)
     found = next(a for a in arguments if a.startswith("--settings="))
     return arguments, json.loads(found.removeprefix("--settings="))
 
@@ -117,6 +124,159 @@ def test_a_call_sets_its_effort_only_when_asked() -> None:
     plain = build_arguments(WorkerReport, "m", *folders, None)
     assert not any(a.startswith("--effort") for a in plain)
     assert "--effort=low" in build_arguments(WorkerReport, "m", *folders, None, "low")
+
+
+def test_the_skills_permission_only_adds_the_handler() -> None:
+    arguments, settings = worker_options(["pypi.org"])
+    granted, granted_settings = worker_options(["pypi.org"], skills=True)
+    assert granted_settings == settings
+    assert [a for a in arguments if a not in granted] == ["--permission-mode=dontAsk"]
+    mode, tool, config = [a for a in granted if a not in arguments]
+    assert mode == "--permission-mode=manual"
+    assert tool == "--permission-prompt-tool=mcp__factory__approve"
+    servers = json.loads(config.removeprefix("--mcp-config="))
+    assert servers == server_config(Path("/repo"))
+    assert "--strict-mcp-config" in granted
+    # A call that only reads never gets it
+    assert worker_options(None, skills=True) == worker_options(None)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / ".claude" / "skills" / "demo").mkdir(parents=True)
+    (repo / ".git").mkdir()
+    (tmp_path / "other").mkdir()
+    return repo
+
+
+@pytest.mark.parametrize("tool", ["Edit", "Write"])
+@pytest.mark.parametrize(
+    "name",
+    [".claude/skills/demo/SKILL.md", ".claude/skills/new/deep/file.txt"],
+)
+def test_the_handler_approves_edits_of_the_skills(
+    repo: Path, tool: str, name: str
+) -> None:
+    assert approves(repo, tool, str(repo / name))
+
+
+@pytest.mark.parametrize(
+    ("tool", "name"),
+    [
+        ("Bash", ".claude/skills/demo/SKILL.md"),
+        ("NotebookEdit", ".claude/skills/demo/SKILL.md"),
+        ("Read", ".claude/skills/demo/SKILL.md"),
+        ("Write", ".claude/settings.json"),
+        ("Write", ".claude/skills-other/file"),
+        ("Write", ".git/config"),
+        ("Write", "../other/file"),
+        ("Write", ".claude/skills/../settings.json"),
+        ("Write", ".claude/skills/demo/../../../../other/file"),
+    ],
+)
+def test_the_handler_approves_nothing_else(repo: Path, tool: str, name: str) -> None:
+    assert not approves(repo, tool, f"{repo}/{name}")
+
+
+def test_the_handler_needs_an_absolute_path(repo: Path) -> None:
+    assert not approves(repo, "Write", ".claude/skills/demo/SKILL.md")
+    assert not approves(repo, "Write", None)
+
+
+def test_the_handler_follows_the_links(repo: Path) -> None:
+    skills, other = repo / ".claude" / "skills", repo.parent / "other"
+    (skills / "folder").symlink_to(other)
+    (skills / "file").symlink_to(repo / ".git" / "config")
+    assert not approves(repo, "Write", str(skills / "folder" / "file"))
+    assert not approves(repo, "Write", str(skills / "file"))
+    # The folder of the skills is a link itself
+    shutil.rmtree(skills)
+    skills.symlink_to(other)
+    assert not approves(repo, "Write", str(skills / "file"))
+
+
+def test_the_handler_answers_the_agent_cli(repo: Path) -> None:
+    config: Any = server_config(repo)
+    server = config["mcpServers"]["factory"]
+    assert server["command"] == sys.executable
+    assert server["args"][0] == "-I"
+    file = f"{repo}/.claude/skills/demo/SKILL.md"
+
+    def call(number: int, tool: str) -> dict[str, object]:
+        request = {"tool_name": tool, "input": {"file_path": file}}
+        params = {"name": "approve", "arguments": request}
+        return {"id": number, "method": "tools/call", "params": params}
+
+    messages: list[dict[str, object]] = [
+        {"id": 0, "method": "initialize", "params": {"protocolVersion": "v"}},
+        {"method": "notifications/initialized"},
+        {"id": 1, "method": "tools/list"},
+        call(2, "Write"),
+        call(3, "Bash"),
+        {"id": 4, "method": "resources/list"},
+    ]
+    result = subprocess.run(
+        [server["command"], *server["args"]],
+        input="".join(f"{json.dumps(message)}\n" for message in messages),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    answers: list[Any] = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [answer["id"] for answer in answers] == [0, 1, 2, 3, 4]
+    assert answers[0]["result"]["protocolVersion"] == "v"
+    assert answers[1]["result"]["tools"][0]["name"] == "approve"
+    allowed, denied = (
+        json.loads(answer["result"]["content"][0]["text"]) for answer in answers[2:4]
+    )
+    assert allowed == {"behavior": "allow", "updatedInput": {"file_path": file}}
+    assert denied["behavior"] == "deny"
+    assert answers[4]["error"]["code"] == -32601
+
+
+@pytest.mark.parametrize(
+    ("criterion", "granted"),
+    [
+        ("Change `.claude/skills/demo/SKILL.md`", True),
+        ("Change the files in .claude/skills/", True),
+        ("Change the code", False),
+        ("Change .claude/settings.json", False),
+    ],
+)
+def test_only_a_criterion_lets_the_worker_write_the_skills(
+    tmp_path: Path, criterion: str, granted: bool
+) -> None:
+    (tmp_path / "app" / ".git").mkdir(parents=True)
+    agent = FakeAgent(writes=False, verdicts=[Verdicts(verdicts=[])])
+    models = Models(analyst="analyst", worker="worker", reviewer="reviewer")
+    settings = load_settings(ROOT / "config.example.toml").model_copy(
+        update={"models": models, "rules_file": ""}
+    )
+    roles = Roles(settings, tmp_path, agent)
+    # Outside the criteria, the path grants nothing
+    named = "Change .claude/skills/"
+    spec = make_spec(title=named, summary=named, criteria=["Other", criterion])
+    state = State(
+        ticket="T-1",
+        request=named,
+        requested_repo="app",
+        repo=str(tmp_path / "app"),
+        spec=spec,
+    )
+    roles.worker(state)
+    # The next call follows the spec that is current then
+    roles.worker(state.model_copy(update={"spec": make_spec()}))
+    roles.pre_review(state, "diff")
+    roles.reviewer_verdicts(state, "diff", "")
+    roles.analyst_spec(state, None, "")
+    assert agent.skills == [granted, False, False, False, False]
+
+
+def test_the_analyst_is_told_when_to_name_the_skills() -> None:
+    assert "a criterion names the\n  path inside `.claude/skills/`" in ANALYST
+    assert "Otherwise no criterion names it." in ANALYST
 
 
 def test_the_factory_only_pushes_its_own_branches(tmp_path: Path) -> None:

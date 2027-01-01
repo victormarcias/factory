@@ -282,8 +282,10 @@ lista de la API.
 - El worker corre cualquier comando sin preguntar, dentro del sandbox del
   sistema operativo. Escribe solo en el repo y en una carpeta temporal, nunca en
   `.git`. No puede leer archivos `.env`, claves ni credenciales de GitHub, y se
-  conecta solo a los `allowed_domains` de `config.toml`. La CLI del agente no le
-  deja cambiar `.claude/skills/`.
+  conecta solo a los `allowed_domains` de `config.toml`.
+- El worker cambia `.claude/skills/` del repo solo cuando un criterio de la spec
+  aprobada nombra esa ruta. El permiso alcanza toda la carpeta, solo con las
+  herramientas Edit y Write: los comandos del sandbox no escriben ahí.
 - Los checks corren fuera del sandbox: el código que escribió el worker tiene
   los permisos del usuario.
 

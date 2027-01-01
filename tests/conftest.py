@@ -263,6 +263,8 @@ class FakeAgent:
     permissions: list[tuple[str, list[str] | None]] = field(
         default_factory=list[tuple[str, list[str] | None]]
     )
+    # Whether each call can write the skills of the repo
+    skills: list[bool] = field(default_factory=list[bool])
     # Whether the worker writes the note, and the other files it writes
     writes: bool = True
     files: dict[str, str] = field(default_factory=dict[str, str])
@@ -279,9 +281,11 @@ class FakeAgent:
         repo: Path,
         domains: Sequence[str] | None = None,
         effort: str = "",
+        skills: bool = False,
     ) -> Answer[T]:
         self.calls.append((model, prompt))
         self.efforts.append(effort)
+        self.skills.append(skills)
         granted = None if domains is None else list(domains)
         self.permissions.append((schema.__name__, granted))
         value: BaseModel

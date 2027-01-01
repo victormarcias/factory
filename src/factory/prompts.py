@@ -13,6 +13,8 @@ build and a reviewer can check. Read the repo first. You only read.
 
 - Criteria: few, concrete and verifiable from the code or a test. Cover what
   the ticket asks and nothing else.
+- When the ticket asks to change a skill of the repo, a criterion names the
+  path inside `.claude/skills/`. Otherwise no criterion names it.
 - Write the criteria and the questions in the language of the ticket. The
   title and the summary are in English.
 - Mode `project` changes the current repo. Its commands are the tests, the

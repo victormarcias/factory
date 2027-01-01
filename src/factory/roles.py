@@ -6,6 +6,7 @@ from pathlib import Path
 from factory import prompts
 from factory.agent import Agent, Answer
 from factory.models import PreReview, Spec, State, Verdicts, WorkerReport
+from factory.permissions import SKILLS
 from factory.settings import Settings, find_repo
 
 
@@ -82,6 +83,7 @@ class Roles:
             folder=folder,
             repo=repo,
             domains=self.settings.allowed_domains,
+            skills=any(f"{SKILLS}/" in criterion for criterion in spec.criteria),
         )
 
     def pre_review(self, state: State, diff: str) -> Answer[PreReview]:

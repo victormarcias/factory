@@ -12,6 +12,7 @@ from typing import Protocol, cast
 from pydantic import BaseModel, ValidationError
 
 from factory.errors import FactoryError
+from factory.permissions import PROMPT_TOOL, server_config
 from factory.process import run
 from factory.sandbox import SECRETS, agent_environment, sandbox_settings
 
@@ -36,10 +37,12 @@ class Agent(Protocol):
         repo: Path,
         domains: Sequence[str] | None = None,
         effort: str = "",
+        skills: bool = False,
     ) -> Answer[T]:
         """Without domains the agent only reads. With them it edits and runs.
 
-        Without an effort, the call has the one of the agent.
+        Without an effort, the call has the one of the agent. With `skills`, an
+        agent that edits also changes the skills of the repo with Edit and Write.
         """
         ...
 
@@ -58,12 +61,15 @@ class CliAgent:
         repo: Path,
         domains: Sequence[str] | None = None,
         effort: str = "",
+        skills: bool = False,
     ) -> Answer[T]:
         try:
             with TemporaryDirectory(prefix="factory-") as name:
                 scratch = Path(name).resolve()
                 result = run(
-                    build_arguments(schema, model, repo, scratch, domains, effort),
+                    build_arguments(
+                        schema, model, repo, scratch, domains, effort, skills=skills
+                    ),
                     folder,
                     text=prompt,
                     timeout=self.timeout,
@@ -83,6 +89,8 @@ def build_arguments(
     scratch: Path,
     domains: Sequence[str] | None,
     effort: str = "",
+    *,
+    skills: bool = False,
 ) -> list[str]:
     tools: list[str] = list(READ_TOOLS)
     allowed: list[str] = list(READ_TOOLS)
@@ -95,6 +103,13 @@ def build_arguments(
         denied += [f"Edit(/{repo}/.git/**)"]
         settings["sandbox"] = sandbox_settings(repo, scratch, domains)
     settings["permissions"] = {"allow": allowed, "deny": denied}
+    # `dontAsk` denies without asking anyone. With a handler, the CLI asks it in
+    # place of a person, and it denies all but the skills
+    handled = skills and domains is not None
+    handler = [
+        f"--permission-prompt-tool={PROMPT_TOOL}",
+        f"--mcp-config={json.dumps(server_config(repo))}",
+    ]
     return [
         "claude",
         "--print",
@@ -103,7 +118,8 @@ def build_arguments(
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
-        "--permission-mode=dontAsk",
+        f"--permission-mode={'manual' if handled else 'dontAsk'}",
+        *(handler if handled else []),
         "--output-format=json",
         f"--model={model}",
         *([f"--effort={effort}"] if effort else []),
