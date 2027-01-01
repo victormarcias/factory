@@ -105,7 +105,9 @@
         margin: 24px 0 28px;
       }
       .stage {
-        flex: auto;
+        flex: 1 1 100px;
+        min-width: 0;
+        padding: 0 4px;
         height: 58px;
         border-radius: 10px;
         border: 1px solid var(--c);
@@ -119,9 +121,13 @@
         opacity: 0.4;
         white-space: nowrap;
       }
+      .stage.review,
       .stage.out {
-        width: min-content;
         white-space: normal;
+      }
+      /* Puts each word on its own line */
+      .stage.review {
+        word-spacing: 100vw;
       }
       .stage small {
         display: block;
@@ -326,7 +332,7 @@
         ["Worker", "logic"],
         ["Checks", "data"],
         ["Pre-Review", "client", "local"],
-        ["Code Review", "review", "GitHub"],
+        ["Code Review", "review"],
         ["Ready for Approval", "out"],
       ];
       // Older logs have one stage for both reviews, told apart by the title

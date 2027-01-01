@@ -634,7 +634,7 @@ def test_the_pull_request_opens_in_the_review_tool(url: str, link: str) -> None:
         '["Spec", "in"]',
         '["Checks", "data"]',
         '["Pre-Review", "client", "local"]',
-        '["Code Review", "review", "GitHub"]',
+        '["Code Review", "review"]',
         '["Ready for Approval", "out"]',
         "prefers-color-scheme: dark",
         # Only the steps of the chosen stage

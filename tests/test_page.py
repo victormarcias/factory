@@ -118,7 +118,7 @@ def test_the_chain_has_a_box_for_each_review() -> None:
     assert [button["name"] for button in shown["buttons"]] == STAGES
     lines = {button["name"]: button["lines"] for button in shown["buttons"]}
     assert lines["Pre-Review"] == [["small", "local"]]
-    assert lines["Code Review"] == [["small", "GitHub"]]
+    assert lines["Code Review"] == []
     assert lines["Checks"] == []
 
 
