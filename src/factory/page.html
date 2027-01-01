@@ -11,6 +11,7 @@
         --fg: #1c2230;
         --muted: #5d6677;
         --line: #8a93a5;
+        --checkpoint: color-mix(in srgb, var(--line) 75%, var(--bg));
         --panel: #fff;
         --in: #0f7c86;
         --in-bg: #e0f3f4;
@@ -179,24 +180,29 @@
         border-left-color: var(--line);
         border-right-width: 0;
       }
-      /* The way back, under the way forward */
-      .arrow.back::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 7px;
+      /* The ways back, right under the boxes: over the margin of the chain */
+      #checkpoints {
+        margin: -28px 0 28px;
+      }
+      #checkpoints svg {
+        display: block;
         width: 100%;
-        height: 10px;
-        background: var(--line);
-        clip-path: polygon(
-          0 50%,
-          5px 0,
-          5px 40%,
-          100% 40%,
-          100% 60%,
-          5px 60%,
-          5px 100%
-        );
+        height: 100%;
+        overflow: visible;
+      }
+      .checkpoint path {
+        fill: none;
+        stroke: var(--checkpoint);
+        stroke-width: 2px;
+      }
+      .checkpoint polygon {
+        fill: var(--checkpoint);
+      }
+      .checkpoint-light path {
+        fill: none;
+        stroke: var(--c);
+        stroke-width: 2px;
+        animation: led 2.4s linear infinite;
       }
       .step,
       #pause {
@@ -343,6 +349,7 @@
       <a id="pr" target="_blank" rel="noreferrer" hidden>PR</a>
     </div>
     <div id="stages"></div>
+    <div id="checkpoints" hidden></div>
     <div id="pause" hidden></div>
     <div id="steps"></div>
     <script>
@@ -416,33 +423,41 @@
         return STAGES.findIndex(([name]) => name === stage);
       }
 
-      // The light that goes around the box of the current stage
-      function drawLed() {
-        const create = (tag) =>
-          document.createElementNS("http://www.w3.org/2000/svg", tag);
-        const svg = create("svg");
-        svg.setAttribute("class", "led");
-        svg.setAttribute("aria-hidden", "true");
-        // Dashes that end together: their sum fades evenly behind the head
-        for (let length = 30; length > 0; length -= 1) {
-          const rect = create("rect");
-          const values = {
-            width: "100%",
-            height: "100%",
-            rx: 9,
+      function svgElement(tag, values = {}) {
+        const node = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          tag,
+        );
+        for (const [name, value] of Object.entries(values)) {
+          node.setAttribute(name, value);
+        }
+        return node;
+      }
+
+      // Dashes that end together: their sum fades evenly behind the head
+      function lightTrail(tag, values) {
+        return Array.from({ length: 30 }, (_, index) => {
+          const length = 30 - index;
+          return svgElement(tag, {
+            ...values,
             pathLength: 100,
             "stroke-dasharray": `0 ${30 - length} ${length} 70`,
             "stroke-opacity": 1 / length,
-          };
-          for (const [name, value] of Object.entries(values)) {
-            rect.setAttribute(name, value);
-          }
-          svg.append(rect);
-        }
-        return svg;
+          });
+        });
       }
 
-      const led = drawLed();
+      // The light that goes around the box of the current stage
+      const led = svgElement("svg", { class: "led", "aria-hidden": "true" });
+      led.append(
+        ...lightTrail("rect", { width: "100%", height: "100%", rx: 9 }),
+      );
+
+      // One arrow for each route back, by its two stages
+      const checkpoints = new Map();
+      const checkpointDrawing = svgElement("svg", { "aria-hidden": "true" });
+      const checkpointLight = svgElement("g");
+      checkpointLight.append(...lightTrail("path", {}));
 
       function drawStages() {
         STAGES.forEach(([name, type, place], index) => {
@@ -478,22 +493,110 @@
       }
 
       // A later iteration that starts in an earlier stage went back to it
-      function markBack() {
-        const back = new Set();
-        state.steps.forEach((step, index) => {
-          const previous = state.steps[index - 1];
-          if (!previous) return;
-          if ((step.iteration || 0) <= (previous.iteration || 0)) return;
-          // The arrow at each index joins that stage with the next one
-          for (let at = position(step); at < position(previous); at += 1) {
-            back.add(at);
-          }
+      function findCheckpoints(points) {
+        return points.flatMap((point, since) => {
+          const previous = points[since - 1];
+          if (!previous) return [];
+          if ((point.iteration || 0) <= (previous.iteration || 0)) return [];
+          const from = position(previous);
+          const to = position(point);
+          return to < from ? [{ from, to, since }] : [];
         });
-        byId("stages")
-          .querySelectorAll(".arrow")
-          .forEach((arrow, index) => {
-            arrow.classList.toggle("back", back.has(index));
-          });
+      }
+
+      function addCheckpoint(from, to) {
+        const node = svgElement("g", { class: "checkpoint" });
+        node.dataset.from = STAGES[from][0];
+        node.dataset.to = STAGES[to][0];
+        const path = svgElement("path");
+        const head = svgElement("polygon");
+        node.append(path, head);
+        checkpointDrawing.append(node);
+        return { from, to, node, path, head };
+      }
+
+      function markCheckpoints() {
+        const { steps, stage, iteration } = state;
+        // Where the run is now counts before it writes a step there
+        const points = stage ? [...steps, { stage, iteration }] : steps;
+        const found = findCheckpoints(points);
+        const routeOf = ({ from, to }) => from + "-" + to;
+        const routes = new Set(found.map(routeOf));
+        for (const [route, checkpoint] of checkpoints) {
+          if (routes.has(route)) continue;
+          checkpoint.node.remove();
+          checkpoints.delete(route);
+        }
+        for (const { from, to } of found) {
+          const route = routeOf({ from, to });
+          if (!checkpoints.has(route)) {
+            checkpoints.set(route, addCheckpoint(from, to));
+          }
+        }
+        // Lit while the run is still where its last way back took it
+        const last = found.at(-1);
+        const stayed =
+          last &&
+          !state.ended &&
+          points
+            .slice(last.since)
+            .every((point) => position(point) === last.to);
+        const lit = stayed ? checkpoints.get(routeOf(last)).node : null;
+        // As the light of the box, appended only when it moves
+        if (lit && checkpointLight.parentNode !== lit) {
+          const type = STAGES[last.to][1];
+          checkpointLight.setAttribute("class", "checkpoint-light " + type);
+          lit.append(checkpointLight);
+        }
+        if (!lit && checkpointLight.parentNode) checkpointLight.remove();
+        drawCheckpoints();
+      }
+
+      // Where a route meets the box of a stage, apart from the other routes
+      function checkpointEnd(routes, route, at) {
+        const ends = routes.filter(({ from, to }) => from === at || to === at);
+        // The routes to the left go first. The deepest ones go to the middle
+        const order = ({ from, to, level }) =>
+          (from === at ? to : from) < at
+            ? level - routes.length
+            : routes.length - level;
+        ends.sort((one, other) => order(one) - order(other));
+        const box = byId("stages").querySelectorAll("button")[at];
+        const gap = Math.min(16, box.offsetWidth / (ends.length + 1));
+        const shift = (ends.indexOf(route) - (ends.length - 1) / 2) * gap;
+        const left = box.offsetLeft - byId("stages").offsetLeft;
+        return { x: left + box.offsetWidth / 2 + shift, gap };
+      }
+
+      // In pixels, so it is drawn again when the boxes change their width
+      function drawCheckpoints() {
+        const routes = [...checkpoints.values()];
+        byId("checkpoints").hidden = !routes.length;
+        // The shorter the route, the closer to the boxes
+        routes.sort(
+          (one, other) =>
+            one.from - one.to - (other.from - other.to) || one.to - other.to,
+        );
+        routes.forEach((route, level) => {
+          route.level = level;
+        });
+        const depth = (level) => 14 + 12 * level;
+        byId("checkpoints").style.height = depth(routes.length - 1) + 2 + "px";
+        for (const route of routes) {
+          const start = checkpointEnd(routes, route, route.from).x;
+          const { x, gap } = checkpointEnd(routes, route, route.to);
+          // Stops inside the head, which keeps its tip sharp
+          const d = `M ${start} 0 V ${depth(route.level)} H ${x} V 5`;
+          route.path.setAttribute("d", d);
+          if (checkpointLight.parentNode === route.node) {
+            for (const shape of checkpointLight.children) {
+              shape.setAttribute("d", d);
+            }
+          }
+          const half = Math.min(4, (gap - 1) / 2);
+          const points = `${x},0 ${x - half},7 ${x + half},7`;
+          route.head.setAttribute("points", points);
+        }
       }
 
       // What the user needs once the run is theirs, without the empty links
@@ -676,7 +779,7 @@
           addStep(step, state.steps[drawn + index - 1]);
         });
         markStages();
-        markBack();
+        markCheckpoints();
         filterSteps();
         const pause = state.pause ? state.pause.id : null;
         if (pause !== shownPause) {
@@ -701,6 +804,8 @@
       }
 
       drawStages();
+      byId("checkpoints").append(checkpointDrawing);
+      new ResizeObserver(drawCheckpoints).observe(byId("stages"));
       // A page with the log of its run inside has no server
       if (window.LOG) {
         state = window.LOG;

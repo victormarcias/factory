@@ -62,8 +62,10 @@ stops the run before anything starts.
 - The stages Spec, Build, Checks, Pre-Review, Code Review and Approval filter
   the steps. Pre-Review is marked `local`, and Code Review `GitHub`. In the last
   one, the pull request waits for the user, with links to it and to the ticket.
-- When the run goes back to an earlier stage, a reverse arrow marks each arrow
-  of the way back.
+- When the run goes back to an earlier stage, an arrow under the boxes goes from
+  the stage that failed to the stage where the run resumed. There is one for
+  each route, and it stays until the run ends. While the run is in the stage
+  that it just went back to, a light travels along that arrow.
 - Each step has its time and how long it took since the step before, in seconds
   or minutes. The first step and the decisions of the user have no duration.
 - A step opens to show its description: the spec, the files that an iteration

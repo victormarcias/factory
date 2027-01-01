@@ -26,6 +26,7 @@ class Node {
   constructor(tag) {
     Object.assign(this, { tag, children: [], dataset: {}, className: "" });
     this.attributes = {};
+    this.style = {};
     this.own = "";
     this.classList = {
       toggle: (name, on) => {
@@ -39,13 +40,26 @@ class Node {
   get textContent() {
     return this.own + this.children.map((child) => child.textContent).join("");
   }
+  // The boxes of the stages, side by side
+  get offsetWidth() { return this.dataset.stage ? boxWidth : 0; }
+  get offsetLeft() {
+    const index = NAMES.indexOf(this.dataset.stage);
+    return index < 0 ? 0 : index * (boxWidth + 22);
+  }
+  remove() {
+    const siblings = this.parentNode.children;
+    siblings.splice(siblings.indexOf(this), 1);
+    this.parentNode = null;
+  }
   // A string is appended as a node of text
   append(...nodes) {
     for (const node of nodes) {
-      const text = typeof node === "string";
-      this.children.push(
-        text ? Object.assign(new Node("#text"), { own: node }) : node,
-      );
+      const child =
+        typeof node === "string"
+          ? Object.assign(new Node("#text"), { own: node })
+          : node;
+      child.parentNode = this;
+      this.children.push(child);
     }
   }
   prepend(node) { this.children.unshift(node); }
@@ -63,6 +77,12 @@ class Node {
       ...child.querySelectorAll(selector),
     ]);
   }
+}
+let boxWidth = 100;
+let resize = () => {};
+class ResizeObserver {
+  constructor(callback) { resize = callback; }
+  observe() {}
 }
 const nodes = {};
 const document = {
@@ -98,7 +118,39 @@ const find = (node, tag) => [
   ...(node.tag === tag ? [node] : []),
   ...node.children.flatMap((child) => find(child, tag)),
 ];
+const attribute = (node, name) => node.attributes[name] ?? "";
+const drawing = () => nodes.checkpoints.children[0];
+const readCheckpoints = () =>
+  drawing().children.map((node) => {
+    const [path, head, light] = node.children;
+    return {
+      from: node.dataset.from,
+      to: node.dataset.to,
+      d: attribute(path, "d"),
+      head: attribute(head, "points"),
+      light: light && {
+        className: attribute(light, "class"),
+        paths: light.children.map((child) => ({ ...child.attributes })),
+      },
+    };
+  });
+const drawn = {
+  checkpoints: readCheckpoints(),
+  hidden: nodes.checkpoints.hidden,
+};
+// Draws again, as an update of the page and then a narrower window do
+const parts = () => drawing().children.flatMap((node) => node.children);
+const before = parts();
+render();
+const kept =
+  before.length === parts().length &&
+  parts().every((node, index) => node === before[index]);
+boxWidth = 40;
+resize();
 console.log(JSON.stringify({
+  ...drawn,
+  kept,
+  narrow: readCheckpoints(),
   buttons: buttons.map((button) => ({
     name: button.own,
     lines: button.children.map((child) => [child.tag, child.textContent]),
@@ -110,9 +162,9 @@ console.log(JSON.stringify({
         shapes: svg.children.map((child) => [child.tag, child.attributes]),
       })),
   })),
-  back: nodes.stages
+  arrows: nodes.stages
     .querySelectorAll(".arrow")
-    .map((arrow) => arrow.className.split(" ").includes("back")),
+    .map((arrow) => arrow.className),
   steps: steps.map((step) => ({
     tag: step.tag,
     stage: step.dataset.stage,
@@ -134,7 +186,9 @@ def show(log: dict[str, Any]) -> dict[str, Any]:
     match = re.search(r"<script>\n(.*)</script>", PAGE.read_text(), re.DOTALL)
     assert match
     window = f"const window = {{ LOG: {json.dumps(log)} }};"
-    program = "\n".join([DOCUMENT, window, match[1], REPORT])
+    # Its own name, as the script of the page declares STAGES
+    names = f"const NAMES = {json.dumps(STAGES)};"
+    program = "\n".join([names, DOCUMENT, window, match[1], REPORT])
     result = subprocess.run(
         ["node", "-"], input=program, capture_output=True, text=True, check=True
     )
@@ -144,7 +198,9 @@ def show(log: dict[str, Any]) -> dict[str, Any]:
 def make_log(steps: list[dict[str, Any]], **values: object) -> dict[str, Any]:
     state = {"ticket": "DEV-1", "run": "a", "status": "delivered", "stage": ""}
     numbered = [{**step, "id": number} for number, step in enumerate(steps, 1)]
-    return {**state, **values, "pause": None, "steps": numbered}
+    merged = {**state, **values}
+    merged["ended"] = merged["status"] not in {"running", "waiting", "stopped"}
+    return {**merged, "pause": None, "steps": numbered}
 
 
 def make_step(stage: str, title: str) -> dict[str, Any]:
@@ -268,7 +324,10 @@ def test_the_light_moves_along_the_length_of_the_border() -> None:
         assert any(dashes[1::2])
     # The animation is on those shapes, and moves them one whole border
     animated = re.findall(r"\n +([^\n{]+) \{[^{}]*\banimation: led ([^;]+);", page)
-    assert animated == [(".led rect", "2.4s linear infinite")]
+    assert animated == [
+        (".led rect", "2.4s linear infinite"),
+        (".checkpoint-light path", "2.4s linear infinite"),
+    ]
     assert re.search(r"@keyframes led \{\s+to \{\s+stroke-dashoffset: -100;", page)
     assert "conic-gradient" not in page
     assert not any(button["led"] for button in show(make_log([]))["buttons"])
@@ -288,24 +347,62 @@ FORWARD = (
 )
 
 
-@pytest.mark.parametrize(
-    ("steps", "marked"),
-    [
-        ([*FORWARD[:3], ("Build", 2)], [1]),
-        ([*FORWARD[:4], ("Build", 2)], [1, 2]),
-        ([*FORWARD, ("Build", 2)], [1, 2, 3]),
-        ([*FORWARD, ("Spec", 2)], [0, 1, 2, 3]),
-        # Every step back of the run stays marked
-        ([*FORWARD[:3], ("Build", 2), *FORWARD[2:4], ("Build", 3)], [1, 2]),
-    ],
-    ids=["checks", "pre-review", "code-review", "to-spec", "two"],
-)
-def test_a_step_back_marks_its_arrows(
-    steps: list[tuple[str, int]], marked: list[int]
-) -> None:
-    back = show(make_log(flow(*steps)))["back"]
+TO_CHECKS = [*FORWARD[:3], ("Build", 2)]
+TO_PRE_REVIEW = [*FORWARD[:4], ("Build", 2)]
+TO_CODE_REVIEW = [*FORWARD, ("Build", 2)]
+TO_SPEC = [*FORWARD, ("Spec", 2)]
+# The four routes, one in each iteration
+ALL_ROUTES = [
+    *TO_CHECKS,
+    *(("Checks", 2), ("Pre-Review", 2), ("Build", 3)),
+    *(("Checks", 3), ("Pre-Review", 3), ("Code Review", 3), ("Build", 4)),
+    *(("Checks", 4), ("Pre-Review", 4), ("Code Review", 4), ("Spec", 5)),
+]
+FOUR = [
+    ("Checks", "Build"),
+    ("Pre-Review", "Build"),
+    ("Code Review", "Build"),
+    ("Code Review", "Spec"),
+]
 
-    assert back == [index in marked for index in range(5)]
+
+def routes(shown: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(c["from"], c["to"]) for c in shown["checkpoints"]]
+
+
+def lit(shown: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(c["from"], c["to"]) for c in shown["checkpoints"] if c.get("light")]
+
+
+def corners(checkpoint: dict[str, Any]) -> tuple[float, float, float]:
+    """The x where it starts, its depth and the x where it ends."""
+    match = re.fullmatch(r"M (\S+) 0 V (\S+) H (\S+) V 5", checkpoint["d"])
+    assert match
+    start, depth, end = (float(value) for value in match.groups())
+    return start, depth, end
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        (TO_CHECKS, FOUR[:1]),
+        (TO_PRE_REVIEW, FOUR[1:2]),
+        (TO_CODE_REVIEW, FOUR[2:3]),
+        (TO_SPEC, FOUR[3:]),
+        ([*TO_CHECKS, *FORWARD[2:], ("Build", 3)], [FOUR[0], FOUR[2]]),
+        ([*TO_CHECKS, ("Checks", 2), ("Build", 3)], FOUR[:1]),
+        (ALL_ROUTES, FOUR),
+    ],
+    ids=["checks", "pre-review", "code-review", "to-spec", "two", "again", "all"],
+)
+def test_each_route_back_has_one_checkpoint_arrow(
+    steps: list[tuple[str, int]], expected: list[tuple[str, str]]
+) -> None:
+    shown = show(make_log(flow(*steps)))
+
+    assert routes(shown) == expected
+    assert not shown["hidden"]
+    assert shown["arrows"] == ["arrow"] * 5
 
 
 @pytest.mark.parametrize(
@@ -317,10 +414,125 @@ def test_a_step_back_marks_its_arrows(
     ],
     ids=["forward", "spec-changes"],
 )
-def test_a_run_that_never_goes_back_marks_no_arrow(
+def test_a_run_that_never_goes_back_has_no_checkpoint(
     steps: list[tuple[str, int]],
 ) -> None:
-    assert show(make_log(flow(*steps)))["back"] == [False] * 5
+    shown = show(make_log(flow(*steps)))
+
+    assert shown["checkpoints"] == []
+    assert shown["hidden"]
+
+
+def running(steps: list[tuple[str, int]], stage: str, iteration: int) -> dict[str, Any]:
+    values = {"status": "running", "stage": stage, "iteration": iteration}
+    return show(make_log(flow(*steps), **values))
+
+
+def test_a_way_back_without_steps_yet_has_its_checkpoint() -> None:
+    shown = running([*FORWARD], "Build", 2)
+
+    assert routes(shown) == FOUR[2:3]
+    assert lit(shown) == FOUR[2:3]
+
+
+@pytest.mark.parametrize(
+    ("steps", "stage", "iteration", "expected"),
+    [
+        (TO_CHECKS, "Build", 2, FOUR[0]),
+        (TO_SPEC, "Spec", 2, FOUR[3]),
+        # With other arrows, only the one of the last way back
+        (ALL_ROUTES[:7], "Build", 3, FOUR[1]),
+        (ALL_ROUTES, "Spec", 5, FOUR[3]),
+        # A repeated route lights its arrow again
+        (
+            [*TO_CHECKS, *FORWARD[2:4], ("Build", 3), ("Checks", 3), ("Build", 4)],
+            "Build",
+            4,
+            FOUR[0],
+        ),
+    ],
+    ids=["build", "spec", "second", "fourth", "again"],
+)
+def test_only_the_last_checkpoint_has_the_light(
+    steps: list[tuple[str, int]],
+    stage: str,
+    iteration: int,
+    expected: tuple[str, str],
+) -> None:
+    shown = running(steps, stage, iteration)
+
+    assert lit(shown) == [expected]
+    (arrow,) = [c for c in shown["checkpoints"] if c.get("light")]
+    light = arrow["light"]
+    stage_class = {"Spec": "in", "Build": "logic"}[expected[1]]
+    assert light["className"] == f"checkpoint-light {stage_class}"
+    # Along the arrow, from its origin, and fading behind the head
+    assert {path["d"] for path in light["paths"]} == {arrow["d"]}
+    assert {path["pathLength"] for path in light["paths"]} == {100}
+    assert len({path["stroke-opacity"] for path in light["paths"]}) > 1
+    # An update in the same stage keeps the nodes, so their animation goes on
+    assert shown["kept"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "stage", "iteration"),
+    [
+        ([*TO_CHECKS, ("Checks", 2)], "Checks", 2),
+        (TO_CHECKS, "Checks", 2),
+        ([*TO_SPEC, ("Build", 2)], "Build", 2),
+        # Failed again, before the next iteration starts
+        ([*TO_CHECKS, ("Checks", 2)], "Build", 2),
+    ],
+    ids=["advanced", "no-step-yet", "from-spec", "next-iteration"],
+)
+def test_the_light_goes_off_when_the_run_moves_on(
+    steps: list[tuple[str, int]], stage: str, iteration: int
+) -> None:
+    shown = running(steps, stage, iteration)
+
+    assert shown["checkpoints"]
+    assert lit(shown) == []
+
+
+@pytest.mark.parametrize("status", ["delivered", "unresolved", "abandoned"])
+def test_an_ended_run_keeps_its_checkpoints_without_light(status: str) -> None:
+    shown = show(make_log(flow(*TO_CODE_REVIEW), status=status))
+
+    assert routes(shown) == FOUR[2:3]
+    assert lit(shown) == []
+
+
+def test_the_checkpoints_do_not_overlap() -> None:
+    shown = show(make_log(flow(*ALL_ROUTES)))
+
+    arrows = [corners(checkpoint) for checkpoint in shown["checkpoints"]]
+    depths = [depth for _, depth, _ in arrows]
+    assert depths == sorted(set(depths))
+    verticals = [x for start, _, end in arrows for x in (start, end)]
+    assert len(set(verticals)) == len(verticals)
+    # No vertical of a deeper arrow goes through the level run of a shallower one
+    for start, depth, end in arrows:
+        low, high = sorted((start, end))
+        for other_start, other_depth, other_end in arrows:
+            if other_depth > depth:
+                assert not low < other_start < high
+                assert not low < other_end < high
+
+
+@pytest.mark.parametrize(("key", "width"), [("checkpoints", 100), ("narrow", 40)])
+def test_the_checkpoints_follow_the_boxes(key: str, width: int) -> None:
+    shown = show(make_log(flow(*ALL_ROUTES)))
+
+    def inside(x: float, stage: str) -> bool:
+        left = STAGES.index(stage) * (width + 22)
+        return left < x < left + width
+
+    for checkpoint in shown[key]:
+        start, _, end = corners(checkpoint)
+        assert inside(start, checkpoint["from"])
+        assert inside(end, checkpoint["to"])
+        # The tip is on the bottom edge of the box where it ends
+        assert checkpoint["head"].startswith(f"{end:g},0 ")
 
 
 @pytest.mark.parametrize(

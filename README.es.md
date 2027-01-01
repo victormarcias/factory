@@ -62,8 +62,10 @@ ocupado frena la corrida antes de que empiece nada.
 - Las etapas Spec, Build, Checks, Pre-Review, Code Review y Approval filtran
   los pasos. Pre-Review dice `local`, y Code Review `GitHub`. En la última, el
   pull request espera al usuario, con links a él y al ticket.
-- Cuando la corrida vuelve a una etapa anterior, una flecha inversa marca cada
-  flecha del tramo recorrido.
+- Cuando la corrida vuelve a una etapa anterior, una flecha por debajo de las
+  cajas va de la etapa que se trabó a la etapa donde retomó la corrida. Hay una
+  por cada recorrido, y queda hasta que termina la corrida. Mientras la corrida
+  está en la etapa a la que acaba de volver, una luz recorre esa flecha.
 - Cada paso tiene su hora y cuánto tardó desde el paso anterior, en segundos o
   minutos. El primer paso y las decisiones del usuario no tienen duración.
 - Un paso se abre para mostrar su descripción: la spec, los archivos que tocó
